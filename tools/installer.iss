@@ -1,6 +1,6 @@
 #define AppName "LingNote"
 #ifndef AppVersion
-#define AppVersion "0.3.2"
+#define AppVersion "0.3.3"
 #endif
 #ifndef PublishRoot
   #define PublishRoot "..\app"
@@ -32,7 +32,7 @@ Name: "chinesesimp"; MessagesFile: "ChineseSimplified.isl"
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式："
 [Files]
-Source: "{#PublishRoot}\*"; DestDir: "{app}"; Excludes: "models\ggml-small.bin,*.download,library-location.json,startup-status.json,settings.json,settings.json.bak,update-settings.json,updates\*,*.db,*.db-wal,*.db-shm,*.pdb,recordings\*,Data\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PublishRoot}\*"; DestDir: "{app}"; Excludes: "models\ggml-small.bin,*.download,library-location.json,startup-status.json,settings.json,settings.json.bak,update-settings.json,updates\*,*.db,*.db-wal,*.db-shm,*.pdb,recordings\*,Data\*,unins*.exe,unins*.dat,unins*.msg"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\assets\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: NeedsVC
 [Icons]
 Name: "{group}\LingNote"; Filename: "{app}\LingNote.exe"

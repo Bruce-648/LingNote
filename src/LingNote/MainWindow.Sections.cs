@@ -6,8 +6,6 @@ using System.Windows.Threading;
 namespace LingNote;
 public partial class MainWindow
 {
-    private readonly HashSet<string> expandedSidebarLists=new();
-    private readonly HashSet<string> collapsedTopics=new();
     private static void RevealActions(FrameworkElement row,params Button[] actions)
     {
         void Update(){foreach(var action in actions)action.Visibility=row.IsMouseOver||row.IsKeyboardFocusWithin?Visibility.Visible:Visibility.Hidden;}
@@ -16,11 +14,16 @@ public partial class MainWindow
     }
     private void RenderLimited<T>(StackPanel parent,IEnumerable<T> source,string key,Action<T> render,double indent=10)
     {
-        var items=source.ToList();var expanded=expandedSidebarLists.Contains(key);
+        var items=source.ToList();var expanded=prefs.ExpandedSidebarLists.Contains(key);
         foreach(var item in items.Take(expanded?int.MaxValue:5))render(item);
         if(items.Count<=5)return;
         var toggle=new Button {Content=expanded?"收起":"展开显示",Foreground=Brushes.Gray,Background=Brushes.Transparent,HorizontalAlignment=HorizontalAlignment.Left,Padding=new Thickness(indent,6,4,6),Margin=new Thickness(0,4,0,0)};
-        toggle.Click+=(_,_)=>{if(!expandedSidebarLists.Add(key))expandedSidebarLists.Remove(key);RefreshHistory();};parent.Children.Add(toggle);
+        toggle.Click+=(_,_)=>ToggleSidebarList(key);parent.Children.Add(toggle);
+    }
+    private void ToggleSidebarList(string key)
+    {
+        if(!prefs.ExpandedSidebarLists.Add(key))prefs.ExpandedSidebarLists.Remove(key);
+        prefs.Save();RefreshHistory();
     }
     private bool CanOrganize=>!busy&&recording==null;
     private static Button SidebarAction(string icon,string hint)=>new() {
@@ -32,12 +35,13 @@ public partial class MainWindow
         var row=new DockPanel {Background=Brushes.Transparent,Height=36,Margin=new Thickness(0,1,0,0)};
         var add=SidebarAction("edit","在此主题中新建录音");DockPanel.SetDock(add,Dock.Right);row.Children.Add(add);
         var more=SidebarAction("more","主题操作");DockPanel.SetDock(more,Dock.Right);row.Children.Add(more);
-        var name=new Button {FontSize=14,Foreground=new SolidColorBrush(Color.FromRgb(75,75,75)),Content=UiIcons.TopicFolder(topic,!collapsedTopics.Contains(topic)),HorizontalContentAlignment=HorizontalAlignment.Left,Background=Brushes.Transparent,Padding=new Thickness(8,4,8,4),Margin=new Thickness(0)};
+        var expanded=prefs.ExpandedTopics.Contains(topic);
+        var name=new Button {FontSize=14,Foreground=new SolidColorBrush(Color.FromRgb(75,75,75)),Content=UiIcons.TopicFolder(topic,expanded),HorizontalContentAlignment=HorizontalAlignment.Left,Background=Brushes.Transparent,Padding=new Thickness(8,4,8,4),Margin=new Thickness(0)};
         row.Children.Add(name);parent.Children.Add(row);RevealActions(row,add,more);
         void NewInTopic(){if(recording!=null||stoppingRecording)return;SetActiveTopic(topic);New_Click(this,new RoutedEventArgs());}
-        add.Click+=(_,_)=>NewInTopic();name.Click+=(_,_)=>{if(!collapsedTopics.Add(topic))collapsedTopics.Remove(topic);RefreshHistory();};
+        add.Click+=(_,_)=>NewInTopic();name.Click+=(_,_)=>{if(!prefs.ExpandedTopics.Add(topic))prefs.ExpandedTopics.Remove(topic);prefs.Save();RefreshHistory();};
         more.Click+=(_,_)=>TopicMenu(more,topic);row.MouseRightButtonUp+=(_,e)=>{e.Handled=true;TopicMenu(more,topic);};
-        if(collapsedTopics.Contains(topic))return;
+        if(!expanded)return;
         RenderLimited(parent,all.Where(c=>c.Topic==topic),"topic:"+topic,c=>RenderSectionRecord(parent,c,32),32);
     }
     private void RenderSectionRecord(StackPanel parent,Course course,double indent=10)
@@ -117,7 +121,8 @@ public partial class MainWindow
         menu.Separator();menu.Add("新建分区","plus",CreateSection);
         menu.Add("移除分区","close",()=>{
             if(!ConfirmWindow.Ask(this,"移除分区","主题将回到「主题」，独立录音将回到「未分区」。录音和笔记会保留。","移除"))return;
-            SaveEditor();LibrarySections.Remove(store,prefs,section.Id);ReloadOrganization();Hint.Text="分区已移除，内容已保留。";
+            SaveEditor();prefs.ExpandedSidebarLists.Remove("section-topics:"+section.Id);prefs.ExpandedSidebarLists.Remove("section-records:"+section.Id);
+            LibrarySections.Remove(store,prefs,section.Id);ReloadOrganization();Hint.Text="分区已移除，内容已保留。";
         });menu.Open();
     }
     private void DeleteSectionRecordings(LibrarySection section)

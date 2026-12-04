@@ -38,9 +38,10 @@ internal static class BulkDeletionChecks
         Click(Field<Button>("BulkDelete"));Verify(store.All().Count==before&&Field<HashSet<string>>("bulkSelected").Count==17,"取消删除不改变数据并保留勾选");
         Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,()=>{processing[unassigned[16].Id]=unassigned[16];var dialog=app.Windows.OfType<ConfirmWindow>().Single();Visuals<Button>(dialog).Single(b=>b.Content?.ToString()=="删除 17 条").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));});
         Click(Field<Button>("BulkDelete"));Verify(store.All().Count==before-16&&store.All().Any(c=>c.Id==unassigned[16].Id),"确认期间新进入处理的记录也会跳过");Verify(store.All().Any(c=>c.Id==active.Id)&&store.All().Any(c=>c.Id==unassigned[18].Id)&&store.All().Any(c=>c.Id==unassigned[17].Id),"活动任务及未勾选的记录完整保留");Verify(unassigned.Take(16).All(c=>!Directory.Exists(c.Folder)),"批量删除同步清理所选录音文件夹");store.Save(unassigned[0]);Verify(!store.All().Any(c=>c.Id==unassigned[0].Id),"批量删除墓碑阻止延迟保存复活记录");
-        Set("recording",null);processing.Clear();Invoke("ShowCourse",other);var preserved=Field<Course>("selected");var collapsed=Field<HashSet<string>>("collapsedTopics");collapsed.Add("计算机网络");Invoke("BeginBulkSelection","topic","计算机网络","计算机网络");Click(Field<Button>("BulkAll"));Verify(Field<HashSet<string>>("bulkSelected").Count==7,"折叠主题也能全选当前主题全部录音");Invoke("CommitBulkDeletion",(object)Field<HashSet<string>>("bulkSelected").ToArray());Verify(!store.All().Any(c=>c.Topic=="计算机网络")&&Preferences.Load().Topics.Contains("计算机网络"),"清空主题只删除记录，空主题保留");Verify(collapsed.Contains("计算机网络")&&ReferenceEquals(preserved,Field<Course>("selected")),"删除其他记录保留主题展开状态与当前笔记对象");
+        Set("recording",null);processing.Clear();Invoke("ShowCourse",other);var preserved=Field<Course>("selected");Invoke("BeginBulkSelection","topic","计算机网络","计算机网络");Click(Field<Button>("BulkAll"));Verify(Field<HashSet<string>>("bulkSelected").Count==7,"折叠主题也能全选当前主题全部录音");Invoke("CommitBulkDeletion",(object)Field<HashSet<string>>("bulkSelected").ToArray());Verify(!store.All().Any(c=>c.Topic=="计算机网络")&&Preferences.Load().Topics.Contains("计算机网络"),"清空主题只删除记录，空主题保留");Verify(!Field<Preferences>("prefs").ExpandedTopics.Contains("计算机网络")&&ReferenceEquals(preserved,Field<Course>("selected")),"删除其他记录保留主题展开状态与当前笔记对象");
         var nested=Make("新主题内录音","计算机网络",order:80);Invoke("BeginBulkSelection","section",section.Id,section.Name);Click(Field<Button>("BulkAll"));Verify(Field<HashSet<string>>("bulkSelected").Count==4,"分区全选包括独立录音与所属主题录音");Invoke("CommitBulkDeletion",(object)Field<HashSet<string>>("bulkSelected").ToArray());Verify(!store.All().Any(c=>LibrarySections.SectionOf(Preferences.Load(),c)==section.Id)&&Preferences.Load().Sections.Single().Collapsed&&Preferences.Load().TopicSections["计算机网络"]==section.Id,"分区批量清空保留分区、主题归属与折叠状态");Verify(store.All().Any(c=>c.Id==other.Id)&&Directory.Exists(other.Folder),"跨范围的其他记录与文件不受影响");
         Invoke("BeginBulkSelection","unassigned","","未分区");Click(Field<Button>("BulkAll"));Invoke("BulkCancel_Click",window,new RoutedEventArgs());Verify(Field<Border>("BulkBar").Visibility==Visibility.Collapsed&&Field<HashSet<string>>("bulkSelected").Count==0,"取消批量模式隐藏复选框并清空选择");
+        Click((Button)Field<StackPanel>("EmptyTopics").Children.OfType<DockPanel>().Single().Children[^1]);
         Invoke("BeginBulkSelection","topic","其他主题","其他主题");Pump();var topicCheck=Visuals<CheckBox>(Field<StackPanel>("EmptyTopics")).Single(c=>c.DataContext is Course record&&record.Id==other.Id);topicCheck.IsChecked=true;Pump();Verify(Field<HashSet<string>>("bulkSelected").SetEquals([other.Id]),"主题列表复选框正确勾选指定录音");Invoke("BulkCancel_Click",window,new RoutedEventArgs());
         Invoke("ShowCourse",unassigned[17]);Invoke("BeginBulkSelection","unassigned","","未分区");Field<HashSet<string>>("bulkSelected").Add(unassigned[17].Id);Invoke("CommitBulkDeletion",(object)new[]{unassigned[17].Id});Verify(Field<Course?>("selected")==null&&Field<TextBox>("TitleBox").Text=="新录音"&&Field<TextBlock>("TimerLabel").Text=="00:00:00","删除当前笔记后清空正文并恢复新录音状态");
         var classroom=Make("同名:课程","计算机网络",order:90);
@@ -66,9 +67,8 @@ internal static class BulkDeletionChecks
         Verify(bulkExport.IsVisible&&bulkExport.IsEnabled,"分区全选后显示可用的导出入口");
 
         var destination=Path.Combine(Paths.Root,"exports");
-        var topicDestination=Path.Combine(destination,section.Name,"计算机网络");
-        Directory.CreateDirectory(topicDestination);
-        var existingPath=Path.Combine(topicDestination,"同名_课程_课堂笔记.md");
+        Directory.CreateDirectory(destination);
+        var existingPath=Path.Combine(destination,"同名_课程_课堂笔记.md");
         File.WriteAllText(existingPath,"保留已有文件");
         Exception? exportError=null;
         Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(async ()=>{
@@ -98,16 +98,14 @@ internal static class BulkDeletionChecks
         }));
         Click(bulkExport);
         if(exportError!=null)throw exportError;
-        Verify(File.ReadAllText(existingPath)=="保留已有文件"&&File.ReadAllText(Path.Combine(topicDestination,"同名_课程_课堂笔记 (2).md")).Contains("导出前保存的编辑")&&File.Exists(Path.Combine(topicDestination,"同名_课程_课堂笔记 (3).md")),"导出当前编辑，保留已有文件并自动编号");
-        Verify(File.ReadAllText(Path.Combine(destination,section.Name,"直接精编_精编笔记.md"))==direct.EnhancedNote&&Directory.GetFiles(destination,"*.md",SearchOption.AllDirectories).Length==4,"按分区和主题保存 Markdown，直接精编只导出精编稿");
+        Verify(File.ReadAllText(existingPath)=="保留已有文件"&&File.ReadAllText(Path.Combine(destination,"同名_课程_课堂笔记 (2).md")).Contains("导出前保存的编辑")&&File.Exists(Path.Combine(destination,"同名_课程_课堂笔记 (3).md")),"导出当前编辑，保留已有文件并自动编号");
+        Verify(File.ReadAllText(Path.Combine(destination,"直接精编_精编笔记.md"))==direct.EnhancedNote&&Directory.GetFiles(destination,"*.md").Length==4&&!Directory.EnumerateDirectories(destination).Any(),"Markdown 直接保存到所选目录，直接精编只导出精编稿");
         Verify(store.All().Any(course=>course.Id==blank.Id)&&File.Exists(Path.Combine(direct.Folder,"audio-test.dat"))&&Field<HashSet<string>>("bulkSelected").Count==4,"导出保留原录音和当前勾选");
 
-        var partialRoot=Path.Combine(Paths.Root,"partial-export");
-        Directory.CreateDirectory(partialRoot);
-        File.WriteAllText(Path.Combine(partialRoot,section.Name),"占用分区目录名");
-        var planned=BulkNoteExport.Collect([direct,new Course{Title="未分区",Note="可导出的正文"}],prefs);
-        var partial=BulkNoteExport.Write(partialRoot,planned);
-        Verify(partial.Written==1&&partial.Failures.Count==1&&File.Exists(Path.Combine(partialRoot,"未分区","未分区_课堂笔记.md"))&&!Directory.EnumerateFiles(partialRoot,"*.tmp",SearchOption.AllDirectories).Any(),"单个路径写入失败后继续导出其他笔记");
+        var missingDestination=Path.Combine(Paths.Root,"missing-export");
+        var planned=BulkNoteExport.Collect([direct,new Course{Title="未分区",Note="可导出的正文"}]);
+        var failed=BulkNoteExport.Write(missingDestination,planned);
+        Verify(failed.Written==0&&failed.Failures.Count==2&&!Directory.Exists(missingDestination),"所选目录消失时报告导出失败，避免自行重建目录");
 
         Field<System.Windows.Forms.NotifyIcon>("tray").Dispose();Field<FloatingBar>("floating").Close();Set("exiting",true);window.Close();app.Shutdown();
     }

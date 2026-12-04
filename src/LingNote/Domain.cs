@@ -50,6 +50,10 @@ public sealed class Preferences
     public string EncryptedKey { get; set; } = "";
     public string ActiveTopic { get; set; } = "";
     public List<string> Topics { get; set; } = [];
+    public HashSet<string> ExpandedTopics { get; set; } = [];
+    public HashSet<string> ExpandedSidebarLists { get; set; } = [];
+    public bool TopicsCollapsed { get; set; }
+    public bool UnassignedCollapsed { get; set; }
     public List<LibrarySection> Sections { get; set; } = [];
     public Dictionary<string,string> TopicSections { get; set; } = [];
     public string ActiveSection { get; set; } = "";
@@ -67,6 +71,7 @@ public sealed class Preferences
     public int ChunkCharacters { get; set; } = 10000;
     public double FloatingLeft { get; set; } = -1;
     public double FloatingTop { get; set; } = 48;
+    public bool ShowFloatingBall { get; set; } = true;
     public string GetKey() => string.IsNullOrEmpty(EncryptedKey) ? "" : Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(EncryptedKey), null, DataProtectionScope.CurrentUser));
     public void SetKey(string key) => EncryptedKey = string.IsNullOrWhiteSpace(key) ? "" : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(key.Trim()), null, DataProtectionScope.CurrentUser));
     private static readonly object settingsGate=new();

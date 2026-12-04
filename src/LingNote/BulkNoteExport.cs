@@ -5,65 +5,36 @@ namespace LingNote;
 
 internal enum ExportNoteKind { Classroom, Enhanced }
 
-internal sealed record ExportFolder(string Key,string Name);
-internal sealed record ExportNote(string CourseId,string Title,ExportFolder[] Folders,ExportNoteKind Kind,string Markdown);
+internal sealed record ExportNote(string CourseId,string Title,ExportNoteKind Kind,string Markdown);
 internal sealed record ExportFailure(string FileName,string Message);
 internal sealed record NoteExportResult(int Written,IReadOnlyList<ExportFailure> Failures);
 
 internal static class BulkNoteExport
 {
-    public static IReadOnlyList<ExportNote> Collect(IEnumerable<Course> courses,Preferences prefs)
+    public static IReadOnlyList<ExportNote> Collect(IEnumerable<Course> courses)
     {
-        var sections=prefs.Sections.ToDictionary(section=>section.Id,section=>section.Name);
         var notes=new List<ExportNote>();
         foreach(var course in courses)
         {
-            var folders=new List<ExportFolder>();
-            var sectionId=LibrarySections.SectionOf(prefs,course);
-            if(sections.TryGetValue(sectionId,out var sectionName))
-                folders.Add(new("section:"+sectionId,sectionName));
-            if(!string.IsNullOrEmpty(course.Topic))
-                folders.Add(new("topic:"+course.Topic,course.Topic));
-            if(folders.Count==0)
-                folders.Add(new("unassigned","未分区"));
-
-            var path=folders.ToArray();
             if(!string.IsNullOrWhiteSpace(course.Note))
-                notes.Add(new(course.Id,course.Title,path,ExportNoteKind.Classroom,course.Note));
+                notes.Add(new(course.Id,course.Title,ExportNoteKind.Classroom,course.Note));
             if(!string.IsNullOrWhiteSpace(course.EnhancedNote))
-                notes.Add(new(course.Id,course.Title,path,ExportNoteKind.Enhanced,course.EnhancedNote));
+                notes.Add(new(course.Id,course.Title,ExportNoteKind.Enhanced,course.EnhancedNote));
         }
         return notes;
     }
 
     public static NoteExportResult Write(string destination,IReadOnlyList<ExportNote> notes)
     {
-        var folderPaths=new Dictionary<(string Parent,string Key),string>();
-        var claimedPaths=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var failures=new List<ExportFailure>();
         int written=0;
         foreach(var note in notes)
         {
             var label=note.Kind==ExportNoteKind.Classroom?"课堂笔记":"精编笔记";
             var stem=SafeName(note.Title,"笔记")+"_"+label;
-            var directory=destination;
             try
             {
-                foreach(var folder in note.Folders)
-                {
-                    var key=(directory,folder.Key);
-                    if(!folderPaths.TryGetValue(key,out var path))
-                    {
-                        var name=SafeName(folder.Name,"未命名");
-                        path=Path.Combine(directory,name);
-                        for(int sequence=2;!claimedPaths.Add(path);sequence++)
-                            path=Path.Combine(directory,WithSequence(name,sequence));
-                        folderPaths.Add(key,path);
-                    }
-                    directory=path;
-                }
-                Directory.CreateDirectory(directory);
-                WriteNewFile(directory,stem,note.Markdown);
+                WriteNewFile(destination,stem,note.Markdown);
                 written++;
             }
             catch(Exception error) when(error is IOException or UnauthorizedAccessException)

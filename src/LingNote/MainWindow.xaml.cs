@@ -45,8 +45,10 @@ public partial class MainWindow : Window
         ticker.Tick+=(_,_)=> { if(recording!=null) {var seconds=recorder.Elapsed; TimerLabel.Text=TimeSpan.FromSeconds(seconds).ToString("hh\\:mm\\:ss"); if(!paused) LevelBar.Push(recorder.Level); floating.Update(seconds,recorder.Level,paused); if(++ticks%25==0) { recording.Seconds=seconds; store.Save(recording); } } };
         PreviewKeyDown+=(_,e)=>{if(bulkKind!=null&&e.Key==System.Windows.Input.Key.Escape){EndBulkSelection();e.Handled=true;}};
         ticker.Start(); autosave.Tick+=(_,_)=> {autosave.Stop(); if(selected!=null && !transcriptView) { store.Save(selected);savedAt[selected.Id]=DateTime.Now;editorDirty=false;UpdateControls(); }};
-        Deactivated+=(_,_)=> {if(recording!=null && !exiting && !capturing) floating.Show();}; Activated+=(_,_)=>floating.Hide(); StateChanged+=(_,_)=> {if(WindowState==WindowState.Minimized && recording!=null) floating.Show();};
-        Closing+=(_,e)=> {if(!LeaveSettings()){e.Cancel=true;return;}if(!exiting) { e.Cancel=true; Hide(); if(recording!=null) floating.Show(); else if(!shown) { tray.ShowBalloonTip(2500,"LingNote 仍在运行","可从系统托盘重新打开，或右键退出。",System.Windows.Forms.ToolTipIcon.Info); shown=true; }}};
+        Deactivated+=(_,_)=> {if(recording!=null&&!floating.IsVisible) ShowFloatingBall();};
+        Activated+=(_,_)=>floating.Hide();
+        StateChanged+=(_,_)=> {if(WindowState==WindowState.Minimized)ShowFloatingBall();else floating.Hide();};
+        Closing+=(_,e)=> {if(!LeaveSettings()){e.Cancel=true;return;}if(!exiting) { e.Cancel=true; Hide(); if(recording!=null&&prefs.ShowFloatingBall) ShowFloatingBall(); else if(!shown) { tray.ShowBalloonTip(2500,"LingNote 仍在运行","可从系统托盘重新打开，或右键退出。",System.Windows.Forms.ToolTipIcon.Info); shown=true; }}};
         foreach(var course in store.All()) Recover(course);
         RefreshHistory();
         Loaded+=(_,_)=> { if(!Transcriber.ModelAvailable) Hint.Text="首次使用：到「设置」下载语音模型（约 466 MB）。也可以先录音。";
@@ -77,6 +79,7 @@ public partial class MainWindow : Window
     }
     private void RefreshHistory(string? select=null)
     {
+        var showAllUnassigned=prefs.ExpandedSidebarLists.Contains("unassigned");
         RefreshEmptyTopics(); var list=store.All().Where(c=>string.IsNullOrEmpty(c.Topic)&&LibrarySections.SectionOf(prefs,c)=="").ToList(); var visible=list.Take(showAllUnassigned?int.MaxValue:15).ToList(); var view=new System.Windows.Data.ListCollectionView(visible);
         UnassignedExpand.Tag=list.Count>15; UnassignedExpand.Content=showAllUnassigned?"收起":"展开显示";
         if(prefs.GroupUnassignedByDay)view.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(Course.DayGroup)));
@@ -245,7 +248,17 @@ public partial class MainWindow : Window
         SettingsHost.Visibility=Visibility.Visible;Workspace.Visibility=Visibility.Collapsed;SettingsButton.Background=(System.Windows.Media.Brush)FindResource("Selection");
     }
     private void Playback_Click(object sender,RoutedEventArgs e){if(selected?.Parts.Count>0)new PlaybackWindow(selected){Owner=this}.ShowDialog();}
-    private void Float_Click(object sender,RoutedEventArgs e){if(recording!=null){floating.Show();WindowState=WindowState.Minimized;}}
+    private void ShowFloatingBall()
+    {
+        if(prefs.ShowFloatingBall&&!exiting&&!capturing)
+            floating.ShowBall(recording!=null);
+    }
+    private void Float_Click(object sender,RoutedEventArgs e)
+    {
+        if(recording==null)return;
+        WindowState=WindowState.Minimized;
+        if(!prefs.ShowFloatingBall)floating.ShowBall(true);
+    }
 
     private void Folder_Click(object sender,RoutedEventArgs e)=>Process.Start(new ProcessStartInfo(Paths.Root) {UseShellExecute=true});
     private void ScreenshotFolder_Click(object sender,RoutedEventArgs e)

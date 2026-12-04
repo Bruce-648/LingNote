@@ -122,7 +122,9 @@ internal static class SidebarUiChecks
         Invoke("UnassignedToggle_Click");Check(Field<Button>("UnassignedExpand").Visibility==Visibility.Collapsed,"折叠未分区时隐藏展开入口");Invoke("UnassignedToggle_Click");
         var topics=Field<StackPanel>("EmptyTopics");
         Check(topics.Children.OfType<DockPanel>().Count()==5,"主题列表默认显示5个主题");
-        Check(topics.Children.OfType<Border>().Count()==5,"主题内默认显示5条录音");
+        Check(!topics.Children.OfType<Border>().Any(),"未保存展开状态的主题默认收起");
+        Click((Button)topics.Children.OfType<DockPanel>().First().Children[^1]);
+        Check(topics.Children.OfType<Border>().Count()==5,"打开主题后默认显示5条录音");
         Click(topics.Children.OfType<Button>().First());Check(topics.Children.OfType<Border>().Count()==7,"主题内录音可展开");
         Click(topics.Children.OfType<Button>().Last());Check(topics.Children.OfType<DockPanel>().Count()==6,"主题列表可展开");
         var sectionContent=Field<StackPanel>("CustomSections").Children.OfType<StackPanel>().Single();
@@ -130,6 +132,18 @@ internal static class SidebarUiChecks
         Click(sectionContent.Children.OfType<Button>().Last());sectionContent=Field<StackPanel>("CustomSections").Children.OfType<StackPanel>().Single();
         Check(sectionContent.Children.OfType<Border>().Count()==7,"自定义分区录音可展开");
         Invoke("TopicsToggle_Click");history.BringIntoView();Wait(150);
+        var savedSidebar=Preferences.Load();
+        Check(savedSidebar.ExpandedTopics.SetEquals(["主题1"])&&savedSidebar.ExpandedSidebarLists.IsSupersetOf(["topic:主题1","topics","section-records:"+section.Id])&&savedSidebar.TopicsCollapsed,"主题和列表展开状态写入设置后可重新读取");
+        var reopened=new MainWindow();
+        var fields=BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public;
+        object ReopenedField(string name)=>typeof(MainWindow).GetField(name,fields)!.GetValue(reopened)!;
+        Check(((ScrollViewer)ReopenedField("TopicsScroll")).Visibility==Visibility.Collapsed&&
+            ((StackPanel)ReopenedField("EmptyTopics")).Children.OfType<Border>().Count()==7,"新建主窗口恢复主题总栏和各主题列表的展开状态");
+        ((DispatcherTimer)ReopenedField("ticker")).Stop();
+        ((System.Windows.Forms.NotifyIcon)ReopenedField("tray")).Dispose();
+        ((FloatingBar)ReopenedField("floating")).Close();
+        typeof(MainWindow).GetField("exiting",fields)!.SetValue(reopened,true);
+        reopened.Close();
         VirtualizingPanel.SetIsVirtualizing(history,false);history.ScrollIntoView(history.Items[0]);history.UpdateLayout();window.UpdateLayout();Pump();
         var item=(ListBoxItem)history.ItemContainerGenerator.ContainerFromIndex(0);item.ApplyTemplate();item.UpdateLayout();Wait(100);var title=Visuals<TextBlock>(item).First(t=>t.Text==((Course)history.Items[0]).Title);
         var dock=Visuals<DockPanel>(item).Last();var titleCenter=title.TranslatePoint(new Point(0,title.ActualHeight/2),dock).Y;
@@ -138,6 +152,19 @@ internal static class SidebarUiChecks
         Directory.CreateDirectory("artifacts");Snapshot(window,"artifacts/sidebar-ui-check.png");
         var settings=new SettingsView(prefs){Owner=window};var settingsShell=new Window {Content=settings,Width=1100,Height=780};settingsShell.Show();Pump();Visuals<Button>(settings).Single(b=>b.Tag?.ToString()=="AI 连接").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();Snapshot(settingsShell,"artifacts/settings-ui-check.png");var updates=Visuals<UpdatePanel>(settings).Single();updates.BringIntoView();Wait(120);Check(Visuals<TextBlock>(updates).Any(t=>t.Text=="当前版本 "+UpdateService.DisplayVersion)&&Visuals<Button>(updates).Any(b=>b.Content?.ToString()=="检查更新"),"设置展示当前版本及检查更新入口");Snapshot(settingsShell,"artifacts/update-settings-ui-check.png");Visuals<Button>(settings).Single(b=>b.Tag?.ToString()=="常规").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();var thinking=(ComboBox)typeof(SettingsView).GetField("thinking",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(settings)!;var protocol=(ComboBox)typeof(SettingsView).GetField("thinkingProtocol",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(settings)!;Check(!protocol.IsVisible&&!Visuals<TextBlock>(settings).Any(t=>t.Text=="思考参数协议")&&Visuals<TextBlock>(settings).Any(t=>t.Text=="笔记模式"),"高级设置隐藏思考参数协议并保留笔记模式");var mode=Visuals<ComboBox>(settings).Single(c=>c.Items.Contains("精编模式 · 录音后自动生成"));Check(mode.SelectedIndex==0,"默认先生成课堂笔记");mode.SelectedIndex=1;var addressBox=(TextBox)typeof(SettingsView).GetField("address",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(settings)!;var modelBox=(TextBox)typeof(SettingsView).GetField("model",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(settings)!;addressBox.Text="https://api.openai.com/v1";modelBox.Text="gpt-test";Check(thinking.Items.Contains("Medium")&&thinking.Items.Contains("XHigh"),"OpenAI 思考强度提供对应选项");addressBox.Text="https://generativelanguage.googleapis.com/v1beta/openai/";modelBox.Text="gemini-3-flash";Check(thinking.Items.Contains("Medium")&&!thinking.Items.Contains("Off")&&!thinking.Items.Contains("Max"),"Gemini 显示当前兼容接口可用的思考强度");addressBox.Text=prefs.BaseUrl;modelBox.Text=prefs.Model;Check(thinking.Items.Cast<object>().Select(x=>x.ToString()).SequenceEqual(new[]{"Off","Low","High","Max"})&&thinking.SelectedIndex==2,"设置按 Off、Low、High、Max 显示并保留默认强度");protocol.SelectedIndex=2;Check(thinking.IsEnabled&&thinking.Items.Cast<object>().Select(x=>x.ToString()).SequenceEqual(new[]{"Off","On"}),"思考开关协议仅显示 Off 和 On");thinking.SelectedIndex=0;settings.Close();settingsShell.Close();Check(Preferences.Load().ThinkingMode=="none"&&Preferences.Load().ThinkingProtocol=="toggle"&&Preferences.Load().GenerationMode=="direct","关闭设置后思考协议、模式和笔记模式持久保存");prefs.ThinkingMode="default";prefs.ThinkingProtocol="auto";prefs.GenerationMode="classroom";prefs.SaveApi();
         var activePrefs=Field<Preferences>("prefs");activePrefs.GenerationMode="direct";activePrefs.SaveApi();
+        var floating=Field<FloatingBar>("floating");
+        window.WindowState=WindowState.Minimized;Pump();
+        Check(floating.IsVisible&&floating.IsCompact&&floating.Width==64,"未录音时最小化直接显示悬浮球");
+        Invoke("Restore");Pump();Check(!floating.IsVisible,"返回主窗口时隐藏悬浮球");
+        Invoke("Settings_Click");Pump();
+        var floatingToggle=Visuals<CheckBox>(window).Single(box=>System.Windows.Automation.AutomationProperties.GetName(box)=="自动显示悬浮球");
+        Check(floatingToggle.IsChecked==true,"设置中的自动显示悬浮球默认开启");
+        floatingToggle.IsChecked=false;floatingToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        window.WindowState=WindowState.Minimized;Pump();
+        Check(!floating.IsVisible&&!Preferences.Load().ShowFloatingBall,"关闭开关后最小化不显示悬浮窗，且保存开关状态");
+        Invoke("Restore");Pump();
+        floatingToggle.IsChecked=true;floatingToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Invoke("LeaveSettings");
         Invoke("NewUnassigned_Click");Invoke("Start_Click");Pump();Check(Field<Course?>("recording")!=null,"测试录音成功开始");
         var active=Field<Course>("recording");Check(active.DirectRefinement&&store.All().Single(c=>c.Id==active.Id).DirectRefinement,"新录音保存所选精编模式");activePrefs.GenerationMode="classroom";activePrefs.SaveApi();Check(active.DirectRefinement,"切换设置不改变已开始录音的模式");
         var audio=Field<AudioRecorder>("recorder");var before=audio.Elapsed;
@@ -155,7 +182,9 @@ internal static class SidebarUiChecks
         Check(audio.Elapsed>before&&!Field<bool>("paused"),"查看其他记录时录音计时持续增长且未暂停");
         Check(store.All().First(c=>c.Id==old.Id).Note==old.Note,"浏览不会把录音内容写入历史笔记");
         Snapshot(window,"artifacts/recording-browse-ui-check.png");
-        window.WindowState=WindowState.Minimized;Pump();Invoke("Stop_Click");Pump();
+        window.WindowState=WindowState.Minimized;Pump();
+        Check(floating.IsVisible&&floating.IsCompact&&floating.Width==64,"录音中最小化直接显示悬浮球");
+        Invoke("Stop_Click");Pump();
         Check(window.IsVisible&&window.WindowState!=WindowState.Minimized,"最小化后结束录音立即恢复主窗口");
         while(Field<bool>("busy"))Pump();
         Check(Field<Course>("selected").Id==active.Id&&store.All().First(c=>c.Id==old.Id).Note==old.Note,"结束后返回本次录音且历史笔记不被处理结果覆盖");
@@ -323,7 +352,7 @@ internal static class SidebarUiChecks
         Check(!Field<bool>("busy")&&Field<Course>("selected").Id==longNote.Id&&store.All().Single(c=>c.Id==automaticSaved.Id).EnhancedNote.Contains("完善结果"),"并发完善完成后分别保存结果且不抢回当前记录");
         parallelListener.Close();
 
-        var floating=Field<FloatingBar>("floating");floating.Update(12,.1f,false);floating.Show();Pump();
+        floating.Update(12,.1f,false);floating.Show();floating.SetCompact(false);Wait(340);
         floating.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice,0){RoutedEvent=System.Windows.Input.Mouse.MouseEnterEvent});Wait(130);
         var collapse=Visuals<Button>(floating).Single(b=>b.ToolTip?.ToString()=="收起悬浮条");
         Check(collapse.Opacity>.9&&collapse.IsHitTestVisible,"悬浮条悬停显示圆形减号按钮");Snapshot(floating,"artifacts/floating-expanded-ui-check.png");

@@ -88,6 +88,9 @@ public sealed class SettingsView : UserControl
         var advancedCard=Card("请求与高级选项","sliders",advanced);
         generationMode.Style=thinking.Style=(Style)FindResource("SettingsChoice");generationMode.Width=260;thinking.Width=110;
         var general=new StackPanel();general.Children.Add(SettingRow("笔记模式","选择新录音的笔记整理方式",generationMode));general.Children.Add(SettingRow("思考模式","设置 AI 整理时的思考强度",thinking));chunk.Style=(Style)FindResource("SettingsInput");chunk.Width=110;chunk.Height=34;chunk.Padding=new Thickness(12,5,12,5);general.Children.Add(SettingRow("每段整理字数","每段 2,000–20,000 字",chunk));
+        var floatingBall=new CheckBox {IsChecked=prefs.ShowFloatingBall,Margin=new Thickness(0),Style=(Style)FindResource("SettingsToggle")};
+        floatingBall.Click+=(_,_)=>{prefs.ShowFloatingBall=floatingBall.IsChecked==true;prefs.Save();};
+        general.Children.Add(SettingRow("自动显示悬浮球","最小化时显示，录音中切换窗口时也会显示",floatingBall));
         var modelBody=new StackPanel();models.Margin=new Thickness(0);foreach(var button in new[]{download,import,cancel}){button.Height=34;button.MinWidth=112;button.Padding=new Thickness(14,6,14,6);button.Margin=new Thickness(8,0,0,0);}
         modelBody.Children.Add(SettingRow("Whisper small",Transcriber.ModelAvailable?"模型已就绪 · 在本地完成语音转写":"尚未安装 · 下载或导入模型后即可本地转写",models));modelBody.Children.Add(modelStatus);modelBody.Children.Add(modelProgress);modelBody.Children.Add(progressBar);
         modelStatus.Text="Whisper small · 本地模型已就绪";var modelCard=Card("本地语音模型","mic",modelBody);

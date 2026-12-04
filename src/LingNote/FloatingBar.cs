@@ -16,6 +16,7 @@ public sealed class FloatingBar : Window
     private readonly Border bubble;
     private readonly Preferences prefs;
     private bool compact,transitioning,previousPaused;
+    private bool hasRecording=true;
     private Point? pressStart;
     public bool IsCompact=>compact;
     public FloatingBar(Preferences config,Action toggle,Action finish,Action restore,Action<bool>? capture=null)
@@ -53,7 +54,19 @@ public sealed class FloatingBar : Window
         System.Windows.Automation.AutomationProperties.SetName(collapse,"收起悬浮条");root.Children.Add(collapse);
         MouseEnter+=(_,_)=>RevealCollapse(true);MouseLeave+=(_,_)=>RevealCollapse(false);
         collapse.Click+=(_,_)=>SetCompact(true);pause.Click+=(_,_)=>toggle();stop.Click+=(_,_)=>finish();open.Click+=(_,_)=>restore();
-        bubble.MouseRightButtonUp+=(_,e)=>{e.Handled=true;var menu=new ActionPopup(bubble,true,194);menu.Add("展开录音控制","open",()=>SetCompact(false));menu.Add("暂停／继续","pause",toggle);menu.Add("结束并整理","stop",finish);menu.Separator();menu.Add("截取窗口","monitor",()=>capture?.Invoke(false));menu.Add("截取区域","region",()=>capture?.Invoke(true));menu.Separator();menu.Add("返回主窗口","open",restore);menu.Open();};
+        bubble.MouseRightButtonUp+=(_,e)=>{
+            e.Handled=true;var menu=new ActionPopup(bubble,true,194);
+            if(hasRecording) {
+                menu.Add("展开录音控制","open",()=>SetCompact(false));
+                menu.Add("暂停／继续","pause",toggle);
+                menu.Add("结束并整理","stop",finish);
+                menu.Separator();
+                menu.Add("截取窗口","monitor",()=>capture?.Invoke(false));
+                menu.Add("截取区域","region",()=>capture?.Invoke(true));
+                menu.Separator();
+            }
+            menu.Add("返回主窗口","open",restore);menu.Open();
+        };
         PreviewMouseLeftButtonDown+=(_,e)=>{
             if(FindButton(e.OriginalSource as DependencyObject)!=null||transitioning)return;
             pressStart=PointToScreen(e.GetPosition(this));CaptureMouse();e.Handled=true;
@@ -65,7 +78,9 @@ public sealed class FloatingBar : Window
             pressStart=null;ReleaseMouseCapture();try {DragMove();SavePosition();}catch(InvalidOperationException){}e.Handled=true;
         };
         PreviewMouseLeftButtonUp+=(_,e)=>{
-            if(pressStart==null)return;pressStart=null;ReleaseMouseCapture();if(compact)SetCompact(false);e.Handled=true;
+            if(pressStart==null)return;pressStart=null;ReleaseMouseCapture();
+            if(compact){if(hasRecording)SetCompact(false);else restore();}
+            e.Handled=true;
         };
         LostMouseCapture+=(_,_)=>pressStart=null;
         Loaded+=(_,_)=>{var area=SystemParameters.WorkArea;Left=prefs.FloatingLeft<0?area.Right-Width-24:Math.Clamp(prefs.FloatingLeft,area.Left,Math.Max(area.Left,area.Right-Width));Top=Math.Clamp(prefs.FloatingTop,area.Top,Math.Max(area.Top,area.Bottom-Height));};
@@ -73,6 +88,29 @@ public sealed class FloatingBar : Window
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr handle,int index);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr handle,int index,int value);
     private void RevealCollapse(bool show){show=show&&!compact&&!transitioning;collapse.IsHitTestVisible=show;collapse.BeginAnimation(OpacityProperty,new DoubleAnimation(show?1:0,TimeSpan.FromMilliseconds(100)));}
+    public void ShowBall(bool recording)
+    {
+        hasRecording=recording;
+        if(!recording)ghost.Animate(false);
+        bubble.ToolTip=recording?"点击展开录音控制；拖动可移动":"点击返回 LingNote；拖动可移动";
+        ToolTip=recording?(previousPaused?"已暂停":"录音中"):null;
+        if(!compact||transitioning) {
+            var area=SystemParameters.WorkArea;
+            var left=double.IsNaN(Left)?Left:Math.Clamp(Left+Width-64,area.Left,Math.Max(area.Left,area.Right-64));
+            ApplySize(true,64,left);
+        }
+        Show();
+    }
+    private void ApplySize(bool value,double width,double left)
+    {
+        BeginAnimation(WidthProperty,null);BeginAnimation(LeftProperty,null);
+        controls.BeginAnimation(OpacityProperty,null);bubble.BeginAnimation(OpacityProperty,null);
+        Width=width;Left=left;compact=value;transitioning=false;
+        controls.Opacity=value?0:1;bubble.Opacity=value?1:0;
+        controls.Visibility=value?Visibility.Hidden:Visibility.Visible;
+        controls.IsHitTestVisible=!value;bubble.Visibility=value?Visibility.Visible:Visibility.Hidden;
+        RevealCollapse(IsMouseOver);
+    }
     public void SetCompact(bool value)
     {
         if(transitioning||compact==value)return;transitioning=true;compact=value;RevealCollapse(false);
@@ -82,7 +120,7 @@ public sealed class FloatingBar : Window
         controls.BeginAnimation(OpacityProperty,new DoubleAnimation(value?0:1,duration){EasingFunction=easing});
         bubble.BeginAnimation(OpacityProperty,new DoubleAnimation(value?1:0,duration){EasingFunction=easing});
         var width=new DoubleAnimation(targetWidth,duration){EasingFunction=easing};
-        width.Completed+=(_,_)=>{Width=targetWidth;Left=targetLeft;BeginAnimation(WidthProperty,null);BeginAnimation(LeftProperty,null);controls.Visibility=value?Visibility.Hidden:Visibility.Visible;controls.IsHitTestVisible=!value;bubble.Visibility=value?Visibility.Visible:Visibility.Hidden;transitioning=false;RevealCollapse(IsMouseOver);SavePosition();};
+        width.Completed+=(_,_)=>{ApplySize(value,targetWidth,targetLeft);SavePosition();};
         controls.Visibility=Visibility.Visible;BeginAnimation(LeftProperty,new DoubleAnimation(targetLeft,duration){EasingFunction=easing});BeginAnimation(WidthProperty,width);
     }
     private void SavePosition(){prefs.FloatingLeft=Left;prefs.FloatingTop=Top;prefs.Save();}

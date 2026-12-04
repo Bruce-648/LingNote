@@ -64,7 +64,7 @@ public partial class MainWindow
         SaveEditor();
         var courses=BulkCandidates().Where(course=>bulkSelected.Contains(course.Id)).ToArray();
         if(courses.Length==0){UpdateBulkSelection();return;}
-        var notes=BulkNoteExport.Collect(courses,prefs);
+        var notes=BulkNoteExport.Collect(courses);
         var dialog=new BulkNoteExportWindow(courses.Length,notes){Owner=this};
         dialog.ShowDialog();
         UpdateControls();

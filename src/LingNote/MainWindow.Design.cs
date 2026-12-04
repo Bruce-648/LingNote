@@ -111,16 +111,15 @@ public partial class MainWindow
     private void MaximizeCaption_Click(object sender,RoutedEventArgs e) {if(WindowState==WindowState.Maximized)SystemCommands.RestoreWindow(this);else SystemCommands.MaximizeWindow(this);}
     private void CloseCaption_Click(object sender,RoutedEventArgs e)=>Close();
     private void SidebarToggle_Click(object sender,RoutedEventArgs e) {bool hide=Sidebar.Visibility==Visibility.Visible;Sidebar.Visibility=hide?Visibility.Collapsed:Visibility.Visible;SidebarColumn.Width=new GridLength(hide?0:240);}
-    private bool topicsCollapsed,unassignedCollapsed,showAllUnassigned;
-    private void UnassignedExpand_Click(object sender,RoutedEventArgs e) {showAllUnassigned=!showAllUnassigned;RefreshHistory();}
+    private void UnassignedExpand_Click(object sender,RoutedEventArgs e)=>ToggleSidebarList("unassigned");
     private void UpdateSections()
     {
-        TopicsHeader.Content=UiIcons.Section("主题",topicsCollapsed);GroupButton.Content=UiIcons.Section("未分区",unassignedCollapsed);
-        UnassignedExpand.Visibility=!unassignedCollapsed && UnassignedExpand.Tag is true?Visibility.Visible:Visibility.Collapsed;
-        TopicsScroll.Visibility=topicsCollapsed?Visibility.Collapsed:Visibility.Visible;History.Visibility=unassignedCollapsed?Visibility.Collapsed:Visibility.Visible;
+        TopicsHeader.Content=UiIcons.Section("主题",prefs.TopicsCollapsed);GroupButton.Content=UiIcons.Section("未分区",prefs.UnassignedCollapsed);
+        UnassignedExpand.Visibility=!prefs.UnassignedCollapsed && UnassignedExpand.Tag is true?Visibility.Visible:Visibility.Collapsed;
+        TopicsScroll.Visibility=prefs.TopicsCollapsed?Visibility.Collapsed:Visibility.Visible;History.Visibility=prefs.UnassignedCollapsed?Visibility.Collapsed:Visibility.Visible;
     }
-    private void TopicsToggle_Click(object sender,RoutedEventArgs e) {topicsCollapsed=!topicsCollapsed;UpdateSections();}
-    private void UnassignedToggle_Click(object sender,RoutedEventArgs e) {unassignedCollapsed=!unassignedCollapsed;UpdateSections();}
+    private void TopicsToggle_Click(object sender,RoutedEventArgs e) {prefs.TopicsCollapsed=!prefs.TopicsCollapsed;prefs.Save();UpdateSections();}
+    private void UnassignedToggle_Click(object sender,RoutedEventArgs e) {prefs.UnassignedCollapsed=!prefs.UnassignedCollapsed;prefs.Save();UpdateSections();}
     private void AppMenu_Click(object sender,RoutedEventArgs e)
     {
         var menu=new ActionPopup((FrameworkElement)sender,width:160);menu.Add("新录音","plus",()=>New_Click(this,new RoutedEventArgs()),recording==null);menu.Add("设置","settings",()=>Settings_Click(this,new RoutedEventArgs()),true);menu.Separator();menu.Add("退出","close",Exit);menu.Open();
@@ -135,7 +134,6 @@ public partial class MainWindow
         TitleBox.Text="新录音";Meta.Text=string.IsNullOrEmpty(draftTopic)?(prefs.Sections.FirstOrDefault(s=>s.Id==draftSection)?.Name is string sectionName?sectionName+" · 系统声音":"系统声音"):draftTopic+" · 系统声音";StatusLabel.Text="准备录音";TimerLabel.Text="00:00:00";Hint.Text="";Preview.Document=new();LevelBar.Clear();Render();
     }
     private void NewUnassigned_Click(object sender,RoutedEventArgs e) {if(recording!=null||stoppingRecording)return;SetActiveTopic("");draftSection="";prefs.ActiveSection="";prefs.Save();New_Click(sender,e);}
-    private bool showAllTopics;
     private void Group_Click(object sender,RoutedEventArgs e)
     {
         var menu=new ActionPopup((FrameworkElement)sender,width:164);menu.Add("批量选择","checks",()=>BeginBulkSelection("unassigned","","未分区"));menu.Separator();menu.Add("按时间排列","restore",()=>SetGrouping(false));menu.Add("按天分组","folder",()=>SetGrouping(true));menu.Separator();menu.Add("新建分区","plus",CreateSection);menu.Open();
@@ -178,16 +176,15 @@ public partial class MainWindow
     {
         EmptyTopics.Children.Clear();topicRecordRows.Clear();var all=store.All();
         var topics=prefs.Topics.Concat(all.Select(c=>c.Topic)).Where(t=>!string.IsNullOrWhiteSpace(t)).Distinct().Where(t=>LibrarySections.TopicSection(prefs,t)=="").ToList();
-        foreach(var topic in topics.Take(showAllTopics?int.MaxValue:5)) RenderTopic(EmptyTopics,topic,all);
-        if(topics.Count>5) {var more=new Button {Content=showAllTopics?"收起":"展开显示",Foreground=Brushes.Gray,Background=Brushes.Transparent,HorizontalAlignment=HorizontalAlignment.Left};more.Click+=(_,_)=>{showAllTopics=!showAllTopics;RefreshHistory();};EmptyTopics.Children.Add(more);}
+        RenderLimited(EmptyTopics,topics,"topics",topic=>RenderTopic(EmptyTopics,topic,all));
         RenderSections(all);
     }
     private void TopicMenu(FrameworkElement anchor,string topic)
     {
         anchor.Focus();var menu=new ActionPopup(anchor);recordMenu=menu;menu.Add("批量选择","checks",()=>BeginBulkSelection("topic",topic,topic));if(busy||recording!=null){menu.Open();return;}menu.Separator();
         menu.Add("移至分区…","folder",()=>ChooseSection(anchor,true,topic,null));
-        menu.Add("重命名主题","edit",()=>{var name=TextPrompt.Ask(this,"重命名主题",topic);if(name==null||name==topic)return;if(prefs.Topics.Concat(store.All().Select(c=>c.Topic)).Any(t=>string.Equals(t,name,StringComparison.OrdinalIgnoreCase))){Hint.Text="主题名称已存在。";return;}SaveEditor();foreach(var c in store.All().Where(c=>c.Topic==topic)){c.Topic=name;store.Save(c);}if(selected?.Topic==topic)selected.Topic=name;prefs.Topics.Remove(topic);prefs.Topics.Add(name);if(prefs.TopicScreenshotDirectories.Remove(topic,out var screenshotFolder))prefs.TopicScreenshotDirectories[name]=screenshotFolder;if(prefs.TopicSections.Remove(topic,out var section))prefs.TopicSections[name]=section;if(draftTopic==topic)SetActiveTopic(name);prefs.Save();RefreshHistory(selected?.Id);});
-        menu.Add("删除主题","trash",()=>{SaveEditor();foreach(var c in store.All().Where(c=>c.Topic==topic)){c.SectionId=LibrarySections.TopicSection(prefs,topic);c.Topic="";store.Save(c);}if(selected?.Topic==topic){selected.SectionId=LibrarySections.TopicSection(prefs,topic);selected.Topic="";}prefs.Topics.Remove(topic);prefs.TopicSections.Remove(topic);prefs.TopicScreenshotDirectories.Remove(topic);if(draftTopic==topic)SetActiveTopic("");prefs.Save();RefreshHistory(selected?.Id);Hint.Text="主题已删除，录音已移至未分区。";});
+        menu.Add("重命名主题","edit",()=>{var name=TextPrompt.Ask(this,"重命名主题",topic);if(name==null||name==topic)return;if(prefs.Topics.Concat(store.All().Select(c=>c.Topic)).Any(t=>string.Equals(t,name,StringComparison.OrdinalIgnoreCase))){Hint.Text="主题名称已存在。";return;}SaveEditor();foreach(var c in store.All().Where(c=>c.Topic==topic)){c.Topic=name;store.Save(c);}if(selected?.Topic==topic)selected.Topic=name;prefs.Topics.Remove(topic);prefs.Topics.Add(name);if(prefs.ExpandedTopics.Remove(topic))prefs.ExpandedTopics.Add(name);if(prefs.ExpandedSidebarLists.Remove("topic:"+topic))prefs.ExpandedSidebarLists.Add("topic:"+name);if(prefs.TopicScreenshotDirectories.Remove(topic,out var screenshotFolder))prefs.TopicScreenshotDirectories[name]=screenshotFolder;if(prefs.TopicSections.Remove(topic,out var section))prefs.TopicSections[name]=section;if(draftTopic==topic)SetActiveTopic(name);prefs.Save();RefreshHistory(selected?.Id);});
+        menu.Add("删除主题","trash",()=>{SaveEditor();foreach(var c in store.All().Where(c=>c.Topic==topic)){c.SectionId=LibrarySections.TopicSection(prefs,topic);c.Topic="";store.Save(c);}if(selected?.Topic==topic){selected.SectionId=LibrarySections.TopicSection(prefs,topic);selected.Topic="";}prefs.Topics.Remove(topic);prefs.ExpandedTopics.Remove(topic);prefs.ExpandedSidebarLists.Remove("topic:"+topic);prefs.TopicSections.Remove(topic);prefs.TopicScreenshotDirectories.Remove(topic);if(draftTopic==topic)SetActiveTopic("");prefs.Save();RefreshHistory(selected?.Id);Hint.Text="主题已删除，录音已移至未分区。";});
         Dispatcher.BeginInvoke(()=>menu.Open(),DispatcherPriority.ContextIdle);
     }
     private DismissibleWindow? trayMenu;
