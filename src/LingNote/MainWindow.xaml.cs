@@ -24,9 +24,11 @@ public partial class MainWindow : Window
     private CancellationTokenSource? recordingCancellation;
     private readonly Dictionary<string,Course> processingCourses=new();
     private readonly Dictionary<string,CancellationTokenSource> processingTokens=new();
+    private readonly Dictionary<string,TaskCompletionSource> processingCompletion=new();
+    private readonly HashSet<string> deletingRecordings=[];
     private readonly SemaphoreSlim processingGate=new(1,1);
     private bool stoppingRecording;
-    private bool SelectedProcessing=>selected!=null&&processingCourses.ContainsKey(selected.Id);
+    private bool SelectedProcessing=>selected!=null&&(processingCourses.ContainsKey(selected.Id)||deletingRecordings.Contains(selected.Id));
     private bool paused,busy,exiting,loadingEditor,transcriptView;
     private bool editorDirty,loadingTitle,titleDirty;
     private string originalTitle="";
@@ -34,7 +36,7 @@ public partial class MainWindow : Window
     private bool shown;
     public MainWindow()
     {
-        AppTheme.Apply(prefs);InitializeComponent(); SetupDesign(); SettingsButton.Content=UiIcons.Label("settings","设置"); PauseButton.Content=UiIcons.Label("pause","暂停"); floating=new FloatingBar(prefs,()=>Pause_Click(this,new RoutedEventArgs()),()=>Stop_Click(this,new RoutedEventArgs()),Restore,region=>CaptureScreenshot(region));
+        AppTheme.Apply(prefs);InitializeComponent(); SetupDesign(); SetupStudio(); SettingsButton.Content=UiIcons.Label("settings","设置"); PauseButton.Content=UiIcons.Label("pause","暂停"); floating=new FloatingBar(prefs,()=>Pause_Click(this,new RoutedEventArgs()),()=>Stop_Click(this,new RoutedEventArgs()),Restore,region=>CaptureScreenshot(region),ToggleDesktopCaptionsFromFloating);
         SourceInitialized+=(_,_)=>InitializeCaptureHotkeys();
         using var iconStream=System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/LingNote;component/Assets/app.ico")).Stream;
         tray=new System.Windows.Forms.NotifyIcon {Icon=new System.Drawing.Icon(iconStream),Text="LingNote",Visible=true};
@@ -95,19 +97,25 @@ public partial class MainWindow : Window
         if(titleDirty&&selected?.Id==course.Id){CommitTitle();course=selected;}
         if(recording?.Id==course.Id)course=recording;
         else if(processingCourses.TryGetValue(course.Id,out var pending))course=pending;
-        SaveEditor();draftSection=LibrarySections.SectionOf(prefs,course); SetActiveTopic(course.Topic);if(!course.IsRead){course.IsRead=true;store.Save(course);} selected=course; loadingTitle=true;TitleBox.Text=course.Title;loadingTitle=false;titleDirty=false;originalTitle=course.Title; Meta.Text=course.Created.ToLocalTime().ToString("M月d日")+" · "+(recording?.Id==course.Id?"":TimeSpan.FromSeconds(course.Seconds).ToString("hh\\:mm\\:ss")+" · ")+(string.IsNullOrWhiteSpace(course.Topic)?"未分区":course.Topic)+(recording?.Id==course.Id?" · 系统声音":""); StatusLabel.Text=recording?.State??course.State; TimerLabel.Text=TimeSpan.FromSeconds(recording!=null?recorder.Elapsed:course.Seconds).ToString("hh\\:mm\\:ss"); Hint.Text=course.Error; transcriptView=false; EditToggle.IsChecked=false; Render(); GenerateButton.IsEnabled=!SelectedProcessing && recording?.Id!=course.Id; GenerateButton.Content=course.State=="已完成"?"重新整理":"继续整理";
+        SaveEditor();StopCitationPlayback(hideBar:true);draftSection=LibrarySections.SectionOf(prefs,course); SetActiveTopic(course.Topic);if(!course.IsRead){course.IsRead=true;store.Save(course);} selected=course; loadingTitle=true;TitleBox.Text=course.Title;loadingTitle=false;titleDirty=false;originalTitle=course.Title;
+        var language=RecognitionLanguages.Get(course.RecognitionLanguage);
+        var topic=string.IsNullOrWhiteSpace(course.Topic)?"未分区":course.Topic;
+        Meta.Text=$"{course.Created.ToLocalTime():M月d日} · "+(recording?.Id==course.Id?$"{topic} · 系统声音":
+            $"{TimeSpan.FromSeconds(course.Seconds):hh\\:mm\\:ss} · {topic}"+(language.Code=="auto"?"":$" · 检测语言 {language.Label}"));
+        StatusLabel.Text=recording?.State??course.State; TimerLabel.Text=TimeSpan.FromSeconds(recording!=null?recorder.Elapsed:course.Seconds).ToString("hh\\:mm\\:ss"); Hint.Text=course.Error; transcriptView=false; EditToggle.IsChecked=false; Render(); GenerateButton.IsEnabled=!SelectedProcessing && recording?.Id!=course.Id; GenerateButton.Content=course.State=="已完成"?"重新整理":"继续整理";
     }
-    private string? CurrentNote(Course? course)=>course?.DirectRefinement==true?course.EnhancedNote:course?.Note;
-    private void SetCurrentNote(Course course,string text) {if(course.DirectRefinement)course.EnhancedNote=text;else course.Note=text;}
+    private string? CurrentNote(Course? course)=>GetSceneNote(course);
+    private void SetCurrentNote(Course course,string text)=>SetSceneNote(course,text);
     private void Render()
     {
-        var text=transcriptView?selected?.Transcript:CurrentNote(selected);
+        var text=transcriptView?BuildTranscriptDisplayText(selected):CurrentNote(selected);
         loadingEditor=true; Editor.Text=text??""; loadingEditor=false;
         EmptyPanel.Visibility=string.IsNullOrWhiteSpace(text)?Visibility.Visible:Visibility.Collapsed;
-        loadingEditor=true;Preview.Document=string.IsNullOrWhiteSpace(text)?new():MarkdownView.Render(text);loadingEditor=false;
-        Preview.Visibility=EditToggle.IsChecked==true?Visibility.Collapsed:Visibility.Visible;
-        Editor.Visibility=EditToggle.IsChecked==true?Visibility.Visible:Visibility.Collapsed;
-        loadingEditor=true;EnhancedPreview.Document=MarkdownView.Render(selected?.EnhancedNote??"");loadingEditor=false;
+        loadingEditor=true;Preview.Document=string.IsNullOrWhiteSpace(text)?new():MarkdownView.Render(text,JumpToTimestamp,OnNoteTodoToggled);loadingEditor=false;
+        if(transcriptView) { mindMapVisible=false; if(MindMapHost!=null) MindMapHost.Visibility=Visibility.Collapsed; }
+        Preview.Visibility=!mindMapVisible&&EditToggle.IsChecked!=true?Visibility.Visible:Visibility.Collapsed;
+        Editor.Visibility=!mindMapVisible&&EditToggle.IsChecked==true?Visibility.Visible:Visibility.Collapsed;
+        loadingEditor=true;EnhancedPreview.Document=MarkdownView.Render(selected?.EnhancedNote??"",JumpToTimestamp,null);loadingEditor=false;
         Editor.IsReadOnly=Preview.IsReadOnly=transcriptView || SelectedProcessing; UpdateControls();
     }
     private void SaveEditor() { CommitTitle();autosave.Stop(); if(editorDirty&&selected!=null && !loadingEditor && !SelectedProcessing) {store.Save(selected);savedAt[selected.Id]=DateTime.Now;editorDirty=false;} }
@@ -120,25 +128,39 @@ public partial class MainWindow : Window
     {
         if(recording!=null || stoppingRecording) return;
         try {
-            SaveEditor(); LevelBar.Clear(); var course=new Course {Topic=draftTopic,SectionId=draftSection,DirectRefinement=prefs.GenerationMode=="direct"}; if(selected==null && TitleBox.Text.Trim() is {Length:>0} title && title!="新录音") course.Title=title; store.Save(course); recording=course; paused=false; PauseButton.Content=UiIcons.Label("pause","暂停");
+            SaveEditor(); LevelBar.Clear(); ResetCaptions(); LanguagePopup.IsOpen=false;
+            var course=new Course {Topic=draftTopic,SectionId=draftSection,DirectRefinement=prefs.GenerationMode=="direct",
+                SceneId=SceneTemplates.ResolveSceneForCourse(new Course(),prefs),
+                RecognitionLanguage=RecognitionLanguages.AlignedSource(prefs.RecognitionLanguage).Code,
+                CaptionLanguage=RecognitionLanguages.CaptionTarget(prefs.CaptionLanguage).Code};
+            if(selected==null && TitleBox.Text.Trim() is {Length:>0} title && title!="新录音") course.Title=title;
+            store.Save(course); recording=course; paused=false; PauseButton.Content=UiIcons.Label("pause","暂停");
             queue=Channel.CreateUnbounded<AudioPart>(new UnboundedChannelOptions {SingleReader=true});
             recordingCancellation=new(); worker=Consume(queue.Reader,course,recordingCancellation.Token);
-            recorder.Begin(course.Folder); RefreshHistory(); ShowCourse(course); History.IsEnabled=true; NewButton.IsEnabled=false; PauseButton.IsEnabled=StopButton.IsEnabled=true; GenerateButton.IsEnabled=false; UpdateControls(); StatusLabel.Text="录音中"; Hint.Text="录制默认播放设备的声音。可以最小化窗口，继续专心听课。";
-        } catch(Exception ex) {recording=null; queue?.Writer.TryComplete(); if(worker!=null) await worker; SetBusy(processingCourses.Count>0); ShowError(ex);}
+            recorder.Begin(course.Folder); StartCaptionRun(); RefreshHistory(); ShowCourse(course); History.IsEnabled=true; NewButton.IsEnabled=false; PauseButton.IsEnabled=StopButton.IsEnabled=true; GenerateButton.IsEnabled=false; UpdateControls(); StatusLabel.Text="录音中"; Hint.Text="录制默认播放设备的声音。可以最小化窗口，继续专心听课。";
+        } catch(Exception ex) {ResetCaptions(); recording=null; queue?.Writer.TryComplete(); if(worker!=null) await worker; SetBusy(processingCourses.Count>0); ShowError(ex);}
     }
     private async Task Consume(ChannelReader<AudioPart> reader,Course course,CancellationToken ct)
     {
         await foreach(var part in reader.ReadAllAsync(ct)) {
             if(!Transcriber.ModelAvailable) continue;
-            try {var context=course.Parts.LastOrDefault(p=>p.Done)?.Text??""; var text=await asr.Run(part,ct,context); await Dispatcher.InvokeAsync(()=> {part.Text=text; part.Done=true; store.Save(course);});}
+            try {var context=course.Parts.LastOrDefault(p=>p.Done)?.Text??""; var text=await asr.Run(part,ct,context,course.RecognitionLanguage); await Dispatcher.InvokeAsync(()=> {part.Text=text; part.Done=true; store.Save(course);});}
             catch(OperationCanceledException) {break;}
             catch(Exception ex) {await Dispatcher.InvokeAsync(()=>Hint.Text="录音继续保存；后台转写稍后重试："+ex.Message);}
         }
     }
     private void Pause_Click(object sender,RoutedEventArgs e)
     {
-        if(recording==null) return;
-        try {if(paused) recorder.Resume(); else recorder.Pause(); paused=!paused; PauseButton.Content=UiIcons.Label(paused?"play":"pause",paused?"继续":"暂停"); recording.State=paused?"已暂停":"录音中"; StatusLabel.Text=recording.State;floating.Update(recorder.Elapsed,recorder.Level,paused); store.Save(recording);} catch(Exception ex) {ShowError(ex);}
+        if(recording==null||stoppingRecording) return;
+        try {
+            if(paused) recorder.Resume(); else recorder.Pause();
+            paused=!paused;
+            if(paused) {StopCaptionRun();PreserveCaptionDraft();RenderCaptionState();}
+            else StartCaptionRun();
+            PauseButton.Content=UiIcons.Label(paused?"play":"pause",paused?"继续":"暂停");
+            recording.State=paused?"已暂停":"录音中"; StatusLabel.Text=recording.State;
+            floating.Update(recorder.Elapsed,recorder.Level,paused); store.Save(recording);
+        } catch(Exception ex) {ShowError(ex);}
     }
     private async void Stop_Click(object sender,RoutedEventArgs e)
     {
@@ -146,56 +168,72 @@ public partial class MainWindow : Window
         stoppingRecording=true;Restore();var course=recording;ShowCourse(course);
         Task? finishedWorker=null;CancellationTokenSource? finishedCancellation=null;
         try {
-            recorder.Pause();floating.Hide();await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.Background);
+            recorder.Pause();ResetCaptions();floating.Hide();await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.Background);
             course.Seconds=recorder.TotalSeconds;course.State="正在转写";store.Save(course);
             queue?.Writer.TryComplete();finishedWorker=worker;recording=null;queue=null;worker=null;
             finishedCancellation=recordingCancellation;recordingCancellation=null;
         } catch(Exception ex) {course.State="待重试";course.Error=ex.Message;store.Save(course);ShowError(ex);return;}
         finally {stoppingRecording=false;UpdateControls();}
-        await RunProcessing(course,false,finishedWorker,finishedCancellation);
+        await RunProcessing(course,false,finishedWorker,finishedCancellation,fromRecordingStop:true);
     }
-    private async Task RunProcessing(Course course,bool regenerate,Task? capturedWorker=null,CancellationTokenSource? capturedCancellation=null)
+    private async Task RunProcessing(Course course,bool regenerate,Task? capturedWorker=null,CancellationTokenSource? capturedCancellation=null,bool fromRecordingStop=false)
     {
-        if(processingCourses.ContainsKey(course.Id))return;
+        if(processingCourses.ContainsKey(course.Id)||deletingRecordings.Contains(course.Id))return;
         var cancellation=new CancellationTokenSource();processingCourses.Add(course.Id,course);processingTokens.Add(course.Id,cancellation);
+        var completion=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        processingCompletion.Add(course.Id,completion);
         using var cancelCapture=cancellation.Token.Register(()=>capturedCancellation?.Cancel());
-        course.State="等待处理";store.Save(course);SetBusy(true);bool entered=false;
+        bool entered=false;
         try {
+            course.State="等待处理";store.Save(course);SetBusy(true);
             // The preceding capture keeps its own worker and cancellation source.
             // Another recording may start while this course waits or is summarized.
             if(capturedWorker!=null){var waiting=Stopwatch.StartNew();var remaining=course.Parts.Count(p=>!p.Done);await capturedWorker;PerformanceLog.Record("recording_tail_wait",waiting.Elapsed.TotalMilliseconds,remaining);}
             if(!enhanceRequests.Contains(course.Id)){await processingGate.WaitAsync(cancellation.Token);entered=true;}
-            await ProcessCourse(course,regenerate,cancellation.Token);
+            await ProcessCourse(course,regenerate,cancellation.Token,fromRecordingStop);
         } catch(OperationCanceledException) {course.State="已取消";course.Error="处理已取消，录音和已完成的内容仍保留。";}
-        catch(Exception ex) {course.State="待重试";course.Error=ex.Message;if(selected?.Id==course.Id)ShowError(ex);}
+        catch(Exception ex) {course.State="待重试";course.Error=ex.Message;if(selected?.Id==course.Id&&!deletingRecordings.Contains(course.Id))ShowError(ex);}
         finally {
-            if(entered)processingGate.Release();capturedCancellation?.Dispose();
-            store.Save(course);processingCourses.Remove(course.Id);processingTokens.Remove(course.Id);cancellation.Dispose();
+            try {
+                if(entered)processingGate.Release();capturedCancellation?.Dispose();
+                if(!deletingRecordings.Contains(course.Id)) store.Save(course);
+            } finally {
+                processingCourses.Remove(course.Id);processingTokens.Remove(course.Id);processingCompletion.Remove(course.Id);
+                enhanceRequests.Remove(course.Id);cancellation.Dispose();completion.TrySetResult();
+            }
             SetBusy(processingCourses.Count>0);RefreshHistory();
-            if(selected?.Id==course.Id)ShowCourse(course);
+            if(selected?.Id==course.Id&&!deletingRecordings.Contains(course.Id))ShowCourse(course);
         }
     }
-    private void ProcessingStatus(Course course,string text) {if(selected?.Id==course.Id&&recording==null&&processingCourses.ContainsKey(course.Id))StatusLabel.Text=text;}
-    private async Task ProcessCourse(Course course,bool regenerate,CancellationToken ct)
+    private void ProcessingStatus(Course course,string text) {if(selected?.Id==course.Id&&recording==null&&processingCourses.ContainsKey(course.Id)&&!deletingRecordings.Contains(course.Id))StatusLabel.Text=text;}
+    private async Task ProcessCourse(Course course,bool regenerate,CancellationToken ct,bool fromRecordingStop=false)
     {
         if(enhanceRequests.Remove(course.Id)){await CompleteEnhancement(course,ct);return;}
         if(course.Parts.Any(p=>!p.Done)&&!Transcriber.ModelAvailable) throw new InvalidOperationException("录音已保存。请到设置中安装本地模型，再点击「继续整理」。");
         course.State="正在转写"; store.Save(course);
         var transcriptionTimer=Stopwatch.StartNew();var pendingParts=course.Parts.Count(p=>!p.Done);
-        for(int i=0;i<course.Parts.Count;i++) {var part=course.Parts[i]; if(part.Done) continue; ProcessingStatus(course,$"正在转写 {i+1}/{course.Parts.Count}"); part.Text=await asr.Run(part,ct,i>0?course.Parts[i-1].Text:""); part.Done=true; store.Save(course);}
+        for(int i=0;i<course.Parts.Count;i++) {var part=course.Parts[i]; if(part.Done) continue; ProcessingStatus(course,$"正在转写 {i+1}/{course.Parts.Count}"); part.Text=await asr.Run(part,ct,i>0?course.Parts[i-1].Text:"",course.RecognitionLanguage); part.Done=true; store.Save(course);}
         PerformanceLog.Record("transcription_remaining",transcriptionTimer.Elapsed.TotalMilliseconds,pendingParts);
         if(string.IsNullOrWhiteSpace(course.Transcript)) throw new InvalidOperationException("未识别到有效讲话。录音已保留，可回放检查声音。");
+        if(fromRecordingStop && !regenerate && !prefs.AutoOrganizeAfterRecording)
+        {
+            course.State="已完成"; course.Error=""; store.Save(course);
+            if(selected?.Id==course.Id) Hint.Text="录音与转写已保存，需要时可点击「重新整理笔记」生成 AI 笔记。";
+            return;
+        }
         if(regenerate) {if(course.DirectRefinement){course.EnhancedDrafts.Clear();course.EnhancedFingerprint="";}else{course.Drafts.Clear();course.DraftFingerprint="";}}
         course.State="正在整理"; store.Save(course); ProcessingStatus(course,course.State);
         var preview=new System.Text.StringBuilder(); var progress=new Progress<string>(s=>ProcessingStatus(course,s)); var lastPreview=Stopwatch.StartNew();
-        void ShowPreview(string delta) {if(course.DirectRefinement)preview.Clear();preview.Append(delta);if(lastPreview.ElapsedMilliseconds<250)return;lastPreview.Restart();var snapshot=preview.ToString();Dispatcher.BeginInvoke(()=> {if(selected?.Id!=course.Id||transcriptView||!processingCourses.ContainsKey(course.Id))return;loadingEditor=true;Editor.Text=snapshot;EmptyPanel.Visibility=Visibility.Collapsed;if(EditToggle.IsChecked!=true)Preview.Document=MarkdownView.Render(snapshot);loadingEditor=false;});}
-        var note=course.DirectRefinement
+        void ShowPreview(string delta) {if(course.DirectRefinement)preview.Clear();preview.Append(delta);if(lastPreview.ElapsedMilliseconds<250)return;lastPreview.Restart();var snapshot=preview.ToString();Dispatcher.BeginInvoke(()=> {if(selected?.Id!=course.Id||transcriptView||!processingCourses.ContainsKey(course.Id)||deletingRecordings.Contains(course.Id))return;loadingEditor=true;Editor.Text=snapshot;EmptyPanel.Visibility=Visibility.Collapsed;if(EditToggle.IsChecked!=true)Preview.Document=MarkdownView.Render(snapshot);loadingEditor=false;});}
+        string activeScene=ActiveSceneId(course);
+        bool useDirectRefinement=course.DirectRefinement&&activeScene=="classroom";
+        var note=useDirectRefinement
             ? await ai.Enhance(course,prefs,store,progress,ct,ShowPreview,fromTranscript:true)
             : await ai.Generate(course,prefs,store,progress,ShowPreview,ct);
-        if(course.DirectRefinement){if(!string.IsNullOrEmpty(course.EnhancedNote))course.EnhancedVersions.Add(course.EnhancedNote);course.EnhancedNote=note;course.EnhancedDrafts.Clear();course.EnhancedFingerprint="";}
-        else {if(!string.IsNullOrEmpty(course.Note))course.Versions.Add(course.Note);course.Note=note;course.Drafts.Clear();course.DraftFingerprint="";}
+        if(useDirectRefinement){if(!string.IsNullOrEmpty(course.EnhancedNote))course.EnhancedVersions.Add(course.EnhancedNote);course.EnhancedNote=note;course.EnhancedDrafts.Clear();course.EnhancedFingerprint="";}
+        else {var prev=GetSceneNote(course);if(!string.IsNullOrEmpty(prev))course.Versions.Add(prev);SetSceneNote(course,note);course.Drafts.Clear();course.DraftFingerprint="";}
         store.Save(course);
-        course.State="已完成"; course.Error=""; store.Save(course); if(selected?.Id==course.Id)Hint.Text="笔记已自动保存，可以复制、直接编辑或导出。";
+        course.State="已完成"; course.Error=""; store.Save(course); if(selected?.Id==course.Id)Hint.Text="整理内容已自动保存，点击 [mm:ss] 徽章可立即试听核对原声。";
     }
     private async void Generate_Click(object sender,RoutedEventArgs e)
     {
@@ -240,14 +278,35 @@ public partial class MainWindow : Window
     {
 
         if(embeddedSettings!=null)return;SaveEditor();
-        embeddedSettings=new SettingsView(prefs){Owner=this,ChangeDataDirectory=ChangeLibraryDirectory};
+        embeddedSettings=new SettingsView(prefs){Owner=this,ChangeDataDirectory=ChangeLibraryDirectory,
+            CaptionFontSizeChanged=size=>desktopCaptions?.SetCaptionFontSize(size)};
         var settings=embeddedSettings;settings.BackRequested+=()=>LeaveSettings();
         previousSidebarWidth=SidebarColumn.Width;previousSidebarVisibility=Sidebar.Visibility;Sidebar.Visibility=Visibility.Collapsed;SidebarColumn.Width=new GridLength(0);SidebarToggle.IsEnabled=false;
         settings.Closed+=(_,_)=>{if(settings.PendingInstaller is string installer&&settings.PendingInstallerHash is string hash)_=InstallUpdate(installer,hash);};
         SettingsHost.Content=settings;
         SettingsHost.Visibility=Visibility.Visible;Workspace.Visibility=Visibility.Collapsed;SettingsButton.Background=(System.Windows.Media.Brush)FindResource("Selection");
     }
-    private void Playback_Click(object sender,RoutedEventArgs e){if(selected?.Parts.Count>0)new PlaybackWindow(selected){Owner=this}.ShowDialog();}
+    private void Playback_Click(object sender,RoutedEventArgs e){if(selected?.Parts.Count>0)OpenRecordingPlayback(selected);}
+    private void OpenRecordingPlayback(Course course)=>
+        new PlaybackWindow(course,(part,owner)=>ShowCourseMedia(part.File,owner,course.RecognitionLanguage)) { Owner=this }.ShowDialog();
+
+    private void OpenCourseMedia()
+    {
+        var file=new Microsoft.Win32.OpenFileDialog { Title="打开点播课程",
+            Filter="视频和音频|*.mp4;*.m4v;*.wmv;*.avi;*.mov;*.mkv;*.wav;*.mp3;*.m4a;*.aac;*.wma|所有文件|*.*",
+            CheckFileExists=true };
+        if(file.ShowDialog(this)==true) ShowCourseMedia(file.FileName,this);
+    }
+
+    private void ShowCourseMedia(string file,Window owner,string? source=null)
+    {
+        if(!File.Exists(file))
+        {
+            MessageBox.Show(owner,"媒体文件暂时无法访问。","点播字幕",MessageBoxButton.OK,MessageBoxImage.Information);
+            return;
+        }
+        new CaptionPlaybackWindow(file,prefs,ai,source) { Owner=owner }.ShowDialog();
+    }
     private void ShowFloatingBall()
     {
         if(prefs.ShowFloatingBall&&!exiting&&!capturing)
@@ -267,7 +326,7 @@ public partial class MainWindow : Window
     }
     private void ChangeLibraryDirectory(string destination)
     {
-        if(recording!=null||processingCourses.Count>0||busy||capturing)throw new IOException("请先结束录音并等待笔记处理完成，再更改数据文件夹。");
+        if(recording!=null||processingCourses.Count>0||deletingRecordings.Count>0||busy||capturing)throw new IOException("请先结束录音并等待笔记处理完成，再更改数据文件夹。");
         SaveEditor();prefs.Save();var id=selected?.Id;Paths.ChangeDirectory(destination);
         // Course.Folder follows the root; reload serialized audio paths from the copied library.
         selected=null;RefreshHistory(id);
@@ -276,7 +335,7 @@ public partial class MainWindow : Window
     private void TranscriptTab_Click(object sender,RoutedEventArgs e) {SaveEditor(); transcriptView=true; EditToggle.IsChecked=false; Render();}
     private void Edit_Changed(object sender,RoutedEventArgs e) {if(Editor==null)return; if(EditToggle.IsChecked!=true) SaveEditor(); Render();}
     private void Editor_Changed(object sender,TextChangedEventArgs e) {if(loadingEditor || SelectedProcessing || transcriptView || selected==null) return; editorDirty=true;SetCurrentNote(selected,Editor.Text); autosave.Stop(); autosave.Start();UpdateControls();}
-    private void Copy_Click(object sender,RoutedEventArgs e) {SaveEditor(); var text=transcriptView?selected?.Transcript:CurrentNote(selected); if(!string.IsNullOrEmpty(text)) {System.Windows.Clipboard.SetText(text); Hint.Text="已复制到剪贴板。";}}
+    private void Copy_Click(object sender,RoutedEventArgs e) {SaveEditor(); var text=transcriptView?BuildTranscriptDisplayText(selected):CurrentNote(selected); if(!string.IsNullOrEmpty(text)) {System.Windows.Clipboard.SetText(text); Hint.Text="已复制到剪贴板。";}}
     private void Export_Click(object sender,RoutedEventArgs e)
     {
         SaveEditor(); if(selected==null || string.IsNullOrWhiteSpace(CurrentNote(selected))) return; var invalid=Path.GetInvalidFileNameChars(); var name=new string(selected.Title.Select(c=>invalid.Contains(c)?'_':c).ToArray()); var dialog=new Microsoft.Win32.SaveFileDialog {Filter="Markdown 文档|*.md",FileName=name+(selected.DirectRefinement?"_精编笔记.md":"_课堂笔记.md")}; if(dialog.ShowDialog(this)==true) {File.WriteAllText(dialog.FileName,CurrentNote(selected)!,new System.Text.UTF8Encoding(false)); Hint.Text="已导出："+dialog.FileName;}
@@ -287,31 +346,83 @@ public partial class MainWindow : Window
         if(selected==null || busy || recording!=null) return;
         SaveEditor(); var target=selected;
         var popup=new ActionPopup((FrameworkElement)sender);
-        popup.Add("回放录音片段", "play", ()=> {var dialog=new PlaybackWindow(target) {Owner=this};dialog.ShowDialog();},target.Parts.Count>0);
+        popup.Add("回放录音片段", "play", ()=>OpenRecordingPlayback(target),target.Parts.Count>0);
         var versions=target.DirectRefinement?target.EnhancedVersions:target.Versions;
         popup.Add("恢复上一版笔记", "restore", ()=> {var last=versions[^1];versions.RemoveAt(versions.Count-1);versions.Insert(0,CurrentNote(target)??"");SetCurrentNote(target,last);store.Save(target);ShowCourse(target);},versions.Count>0);
         popup.Separator();
         popup.Add("删除课程和录音", "trash", ()=>DeleteCourse(target));
         popup.Open();
     }
-    private void DeleteCourse(Course course)
+    private void DeleteProcessing_Click(object sender,RoutedEventArgs e)
     {
-        if(!ConfirmWindow.Ask(this,"删除课程？","将删除这门课程的笔记和录音，此操作无法撤销。"))return;
-        autosave.Stop();
-        try {store.Delete(course);selected=null;loadingEditor=true;Editor.Clear();loadingEditor=false;EditToggle.IsChecked=false;Preview.Document=new();EmptyPanel.Visibility=Visibility.Visible;TitleBox.Text="新录音";Meta.Text="系统声音";StatusLabel.Text="准备录音";TimerLabel.Text="00:00:00";GenerateButton.IsEnabled=false;Hint.Text="课程已删除。";RefreshHistory();UpdateControls();LevelBar.Clear();}
+        if(selected!=null) DeleteCourse(selected);
+    }
+    private async void DeleteCourse(Course course)
+    {
+        if(recording?.Id==course.Id||deletingRecordings.Contains(course.Id)) return;
+        bool processing=processingCourses.ContainsKey(course.Id);
+        string message=processing?"将取消这条录音正在进行的整理，并删除它的音频、转写和笔记。此操作无法撤销。":
+            "将删除这条录音的音频、转写和笔记。此操作无法撤销。";
+        if(!ConfirmWindow.Ask(this,"删除录音？",message,processing?"取消整理并删除":"删除录音")) return;
+        try {await DeleteRecording(course);}
         catch(Exception ex){ShowError(ex);}
+    }
+    private async Task DeleteRecording(Course course)
+    {
+        if(recording?.Id==course.Id||!deletingRecordings.Add(course.Id)) return;
+        if(processingCourses.TryGetValue(course.Id,out var current)) course=current;
+        if(selected?.Id==course.Id)
+        {
+            autosave.Stop();
+            if(recording==null) StatusLabel.Text="正在删除录音";
+        }
+        UpdateControls();
+        try
+        {
+            if(processingCompletion.TryGetValue(course.Id,out var completion))
+            {
+                processingTokens[course.Id].Cancel();
+                await completion.Task;
+            }
+            await Task.Run(()=>store.Delete(course));
+            savedAt.Remove(course.Id);enhancedOpen.Remove(course.Id);
+            if(selected?.Id==course.Id)
+            {
+                selected=null;editorDirty=titleDirty=transcriptView=false;
+                EditToggle.IsChecked=false;
+                if(recording!=null) ShowCourse(recording);
+                else
+                {
+                    TitleBox.Text="新录音";Meta.Text="系统声音";StatusLabel.Text="准备录音";
+                    TimerLabel.Text="00:00:00";LevelBar.Clear();Render();
+                }
+            }
+            Hint.Text="录音已删除。";
+        }
+        catch
+        {
+            // If Windows still holds an audio file open, keep the cancelled recording available for retry.
+            if(course.State=="已取消") store.Save(course);
+            throw;
+        }
+        finally
+        {
+            deletingRecordings.Remove(course.Id);
+            RefreshHistory();UpdateControls();
+        }
     }
 
     internal void Restore() {if(exiting)return;Show(); if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal; Activate(); WindowActivation.SetForegroundWindow(new System.Windows.Interop.WindowInteropHelper(this).Handle); floating.Hide();}
     private async void Exit()
     {
-        if(exiting||!LeaveSettings())return;
+        if(exiting||deletingRecordings.Count>0||!LeaveSettings())return;
         if(recording!=null) {await EndWithoutSummary();}
         if(busy) {foreach(var token in processingTokens.Values)token.Cancel(); Hint.Text="正在取消处理并保存，请稍后从托盘退出。"; return;}
-        SaveEditor(); exiting=true; trayMenu?.Dismiss(); ticker.Stop(); autosave.Stop(); toastTimer.Stop(); floating.Close(); recorder.Dispose(); asr.Dispose(); tray.Dispose(); System.Windows.Application.Current.Shutdown();
+        SaveEditor(); exiting=true; trayMenu?.Dismiss(); ticker.Stop(); autosave.Stop(); toastTimer.Stop(); floating.Close();
+        ResetCaptions(); recorder.Dispose(); await captionDrain; asr.Dispose(); tray.Dispose(); System.Windows.Application.Current.Shutdown();
     }
     private async Task EndWithoutSummary()
     {
-        var course=recording!; recorder.Pause(); await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.Background); queue?.Writer.TryComplete(); recording=null; if(worker!=null) await worker; course.Seconds=recorder.TotalSeconds; course.State="等待整理"; store.Save(course);recordingCancellation?.Dispose();recordingCancellation=null;SetBusy(processingCourses.Count>0);
+        var course=recording!; recorder.Pause(); ResetCaptions(); await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.Background); queue?.Writer.TryComplete(); recording=null; if(worker!=null) await worker; course.Seconds=recorder.TotalSeconds; course.State="等待整理"; store.Save(course);recordingCancellation?.Dispose();recordingCancellation=null;SetBusy(processingCourses.Count>0);
     }
 }

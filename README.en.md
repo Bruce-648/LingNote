@@ -1,35 +1,62 @@
 <div align="center">
-  <img src="src/LingNote/Assets/app-logo.png" alt="LingNote" width="76" />
+  <img src="src/LingNote/Assets/app-logo.png" alt="LingNote" width="80" />
   <h1>LingNote</h1>
   <p><a href="README.md">简体中文</a> · <strong>English</strong></p>
-  <p><strong>Turn audio into notes you can revisit.</strong></p>
-  <p>System audio recording · Local transcription · AI notes</p>
+  <p><strong>Turn any audio into live bilingual subtitles and structured notes you can revisit.</strong></p>
+  <p>Live bilingual subtitles · Push-to-talk interpreting · On-demand course captions · Local offline ASR · Multi-scene AI notes & mind maps</p>
   <p>
-    <img src="assets/badges/version.svg" alt="Version 0.3.3" />
+    <img src="assets/badges/version.svg" alt="Version 0.4.0" />
     <img src="https://img.shields.io/badge/platform-Windows_11_x64-0078D4?style=flat-square" alt="Windows 11 x64" />
+    <img src="https://img.shields.io/badge/ASR-sherpa--onnx_%7C_Offline-10B981?style=flat-square" alt="Local Offline ASR" />
+    <img src="https://img.shields.io/badge/NMT-Bergamot_INT8_0--VRAM-6366F1?style=flat-square" alt="0-VRAM Local Translation" />
   </p>
   <p>
-    <a href="https://github.com/Bruce-648/LingNote/releases"><strong>Releases</strong></a>
-    · <a href="#quick-start">Quick start</a>
-    · <a href="assets/RELEASE-NOTES-0.3.3.md">0.3.3 release notes</a>
-    · <a href="https://github.com/Bruce-648/LingNote/issues">Report an issue</a>
+    <a href="https://github.com/Bruce-648/LingNote/releases"><strong>Download v0.4.0</strong></a>
+    · <a href="#quick-start">Quick Start</a>
+    · <a href="#key-features">Key Features</a>
+    · <a href="assets/RELEASE-NOTES-0.4.0.md">0.4.0 Release Notes</a>
+    · <a href="https://github.com/Bruce-648/LingNote/issues">Report an Issue</a>
   </p>
 </div>
 
 ---
 
-**LingNote** is a lightweight Windows desktop app for recording audio and creating AI notes. Capture audio playing on your computer, transcribe it locally with Whisper, and use your configured AI endpoint to create notes you can edit, copy, and export.
+## What is LingNote?
 
-Use it for online courses, lectures, meeting reviews, interviews, podcasts, and livestreams. The current source version is **0.3.3**. The app's interface is primarily in Simplified Chinese; Chinese labels below help you find the corresponding controls.
+**LingNote** is a lightweight **Windows 11 x64** desktop app for real-time bilingual subtitles, simultaneous interpreting, and structured AI note-taking.
+
+**No bot joins your meeting.** LingNote captures system playback audio directly via Windows WASAPI loopback, runs low-latency offline speech recognition and 0-VRAM local translation right on your CPU, displays smooth, flicker-free live subtitles on your desktop, and turns your recordings into structured Markdown notes with clickable `[mm:ss]` audio citations and native vector mind maps.
+
+> Note: The application UI is primarily in Simplified Chinese (`简体中文`); Chinese labels are noted alongside English terms below for convenience.
+
+### Works With Anything That Plays Audio
+
+| Scenario | Compatible Apps & Platforms |
+| --- | --- |
+| **Meetings & Calls** | Zoom, Microsoft Teams, Google Meet, Discord, Feishu, Tencent Meeting, DingTalk, WeCom |
+| **Courses & Lectures** | Coursera, edX, YouTube, Bilibili, MOOCs, university livestreams & recorded lectures |
+| **Podcasts & Local Media** | Podcasts, X Spaces, Twitch, and local audio/video files (via built-in player) |
+
+---
 
 ## Screenshots
+
+**Live Bilingual Desktop Subtitles**
+
+![Live bilingual captions preview](docs/images/live-captions-preview.png)
+
+**Multi-Scene AI Notes & Side-by-Side Refinement**
 
 ![Side-by-side Classroom Notes and Refined Notes](docs/images/notes.png)
 
 <details>
-<summary>View recording, settings, appearance, and batch selection</summary>
+<summary>View more screenshots: caption languages, recording controls, settings, appearance, and batch actions</summary>
 
-**Recording controls**
+**Caption Language & Model Selection**
+
+![Caption language preview](docs/images/caption-language-preview.png)
+
+**Recording Controls**
 
 ![Recording screen](docs/images/recording.png)
 
@@ -37,118 +64,118 @@ Use it for online courses, lectures, meeting reviews, interviews, podcasts, and 
 
 ![Settings screen](docs/images/settings.png)
 
-**Appearance**
+**Appearance Themes**
 
 ![Appearance colors](docs/images/appearance.png)
 
-**Batch selection**
+**Batch Selection & Export**
 
 ![Batch recording selection](docs/images/bulk-delete.png)
 
 </details>
 
-Screenshots use isolated demo data and contain no personal recordings.
+> Screenshots use isolated demo data and contain no personal recordings.
 
-## Features
+---
 
-- **System audio recording**: Pause, resume, and stop recording while continuing to browse previous notes.
-- **Independent floating controls**: Control recording while other windows are active or the main window is minimized. Keep the controls on top, drag them, or collapse them into a ghost bubble.
-- **Local transcription**: Uses the multilingual Whisper small model. Transcription works offline once the model is ready, and the original transcript and timestamps are retained.
-- **Classroom Notes and Refined Notes**: Read both side by side, edit and autosave them independently, copy or export either version, regenerate notes, and restore previous versions.
-- **Topic organization**: Expand and collapse folder-style topics, and organize recordings into topics, unassigned entries, and custom sections.
-- **Window and region capture**: Take screenshots from the floating controls or with global shortcuts, and assign a screenshot folder to each topic.
-- **Batch deletion**: Select recordings within an unassigned list, topic, or section. Select all includes collapsed entries; deletion requires confirmation and protects active tasks.
-- **Settings and appearance**: Settings navigation replaces the main sidebar, opens on General, supports search, and restores your previous view on return. Choose from 12 accent colors and 6 light backgrounds.
-- **Configurable AI connection**: Set your endpoint, model, and API key, test the connection, and configure request timeout and SSE streaming. General settings contain note mode, thinking mode, and text chunk length.
-- **Playback, export, and updates**: Play back recording segments, export Markdown, and check for updates within the app.
+## Key Features
 
+### 1. Live Bilingual Subtitles (CPU-Only, Offline & Low-Latency)
+- **Local Streaming ASR**: Powered by **sherpa-onnx** (streaming Zipformer / SenseVoice + Silero VAD). Runs completely offline on CPU with zero GPU VRAM required.
+- **0-VRAM Local Translation**: Integrates **Bergamot / MarianMT INT8** (`BergamotTranslatorSharp`) for ~15–50ms/sentence offline CPU translation, with seamless fallback to your configured online AI endpoint.
+- **Smooth, Flicker-Free Caption Overlay**: Floating desktop subtitle window with drag, resize, opacity, and font size controls. Features speech-paced character reveal, hard-locked displayed prefixes (preventing NMT rewrites from flashing), and monotonic utterance guards.
 
-## Quick start
+### 2. Push-to-Talk Simultaneous Interpreting
+- Hold a hotkey to speak in your native language during cross-lingual meetings. LingNote captures your microphone, transcribes, translates, and synthesizes speech directly to your chosen output device (such as **VB-Cable**), piping translated audio into your call with no bot required.
 
-1. Get a published installer from **[Releases](https://github.com/Bruce-648/LingNote/releases)**. If you already have a local build, use `artifacts/0.3.3/LingNote-0.3.3-Setup.exe` or run `app/LingNote.exe` directly.
-2. Open **Settings (设置) → Local speech model (本地语音模型)** to download or import the multilingual Whisper small model, around **466 MB**. The installer does not include the model; it only needs to be prepared once.
-3. Under **Settings (设置) → AI connection (AI 连接)**, enter an OpenAI Chat Completions-compatible endpoint, model name, and API key. Click **Save (保存)** and **Test connection (测试连接)**.
-4. Play the content you want to capture. Click **New recording (新录音)**, then **Start recording (开始录音)**.
-5. Click **Stop and organize (结束并整理)**, wait for transcription and note generation, then review, edit, or export the result.
+### 3. On-Demand Course Subtitles (Built-in Media Player)
+- Open local audio/video files via **App (应用) → Open course media (打开课程媒体)** or play back recorded sessions in the built-in **LibVLC** player with pause, seek, and variable playback speed.
+- Automatically loads matching `SRT` / `VTT` files or lets you import external subtitles.
+- For uncaptioned media, generates and time-aligns subtitles locally via **Qwen3-ASR / ForcedAligner** across 11 source languages (Mandarin, Cantonese, English, Japanese, Korean, French, German, Spanish, Russian, Portuguese, Italian), with optional AI subtitle translation preserving original timestamps.
 
-Supports **Windows 11 x64**. The installer includes the .NET runtime dependencies; normal use does not require the .NET SDK. Recording and local transcription do not need an API key. AI note generation requires a network connection and a configured service, whose fees depend on your provider.
+### 4. Multi-Scene AI Notes with `[mm:ss]` Audio Citations
+Automatically structure transcripts using 5 purpose-built templates. Key conclusions and action items include `[mm:ss]` timestamps—**click any timestamp to jump straight to that moment in the audio**:
 
-## Two note modes
+| Scene Template | Best For | Output Highlights |
+| --- | --- | --- |
+| **Classroom (网课学习, default)** | Online courses, lectures | Structured outline, core concepts & formulas; supports side-by-side Classroom & Refined Notes |
+| **Meeting (工作会议)** | Team syncs, reviews | Summary, agenda topics, decisions, `- [ ]` action items, and terminology |
+| **Lecture (学术讲座)** | Talks, tech seminars | Core thesis, frameworks/methodology, supporting data/cases, and takeaways |
+| **Interview (访谈沟通)** | 1-on-1s, podcasts, customer calls | Context summary, clustered Q&A, speaker viewpoints, and follow-ups |
+| **Custom (自定义模板)** | Any specialized workflow | Organize notes with your own custom instructions and structure |
 
-Choose a mode under **Settings (设置) → General (常规) → Note mode (笔记模式)**. Changes apply to new recordings; each recording retains its own mode.
+### 5. AI Note Studio
+- **Native Vector Mind Maps**: Zero WebView dependencies—renders Markdown notes directly into scalable Bezier-curved mind maps in WPF, with one-click export to **Mermaid** syntax or PNG image.
+- **Ask AI (AI 追问)**: Multi-turn Q&A grounded in the current recording's transcript and notes.
+- **Quick Notes & Screenshot Drawer**: Jot down thoughts while listening and keep screenshots linked to the session.
+- **Smart Glossary**: Automatically discovers domain terms and proper nouns from recordings to improve future accuracy.
+- **Transcript View Switcher**: Toggle seamlessly between Original, Translated, and Bilingual transcripts.
 
-| Mode | What happens after recording |
-| --- | --- |
-| Classroom mode (课堂模式, default) | Generates Classroom Notes first. Generate Refined Notes in the right-hand pane when needed. |
-| Refined mode (精编模式) | Generates Refined Notes directly from the transcript and displays them in a single pane, while retaining the audio and original transcript. |
+### 6. Polished Desktop Workflow
+- **Floating Bar & Ghost Bubble**: Control recording and live captions when minimized or working in other windows; stays on top and collapses into a compact ghost bubble.
+- **Window & Region Screenshots**: Capture via floating bar or global shortcuts (`Ctrl+Shift+1` / `Ctrl+Shift+2`), with per-topic save folders.
+- **Topics, Sections & Batch Actions**: Organize recordings into folder-style topics and custom sections; batch export to Markdown or batch delete with active-task protection.
+- **Themes & In-App Updates**: 12 accent colors, 6 light backgrounds, and built-in update checks.
 
-**Classroom Notes (课堂笔记)** organize the recording's content while removing repetition and irrelevant narration. **Refined Notes (精编笔记)** organize knowledge around the topic, rather than retelling the transcript sentence by sentence, and may fill gaps in core knowledge. They can also be shorter. Refinement uses your configured AI service.
+---
 
-Edit note text directly to autosave changes; the original transcript is read-only. In the two-pane view, resize the panes by dragging the divider and scroll each pane independently. Successful regeneration retains the previous version; failed processing preserves existing content.
+## Quick Start
 
-## Screenshots and save locations
+### System Requirements
+- **OS**: Windows 11 x64 (the installer bundles self-contained .NET 10 runtime dependencies; no .NET SDK required)
+- **Virtual Audio Cable (Optional)**: For push-to-talk interpreting into meeting apps, install [VB-Cable](https://vb-audio.com/Cable/)
 
-Use the screenshot button on the floating bar to capture a window, or open its menu to select a region. While LingNote is running, these shortcuts are also available:
+### Getting Started
+1. **Install or Extract** (two options—**neither bundles offline models** to keep downloads lightweight):
+   - **Installer (Recommended)**: Download and run `LingNote-0.4.0-Setup.exe` from **[Releases](https://github.com/Bruce-648/LingNote/releases)** (local build: `artifacts/0.4.0/LingNote-0.4.0-Setup.exe`).
+   - **Portable ZIP**: Download `LingNote-0.4.0-win-x64-portable.zip`, extract to any folder, and run `LingNote.exe` directly (local build: `artifacts/0.4.0/LingNote-0.4.0-win-x64-portable.zip`).
+2. **Prepare Local Models**:
+   - Open **Settings (设置) → Local speech model (本地语音模型)** to download or import local speech recognition models (sherpa-onnx streaming/offline or Whisper).
+   - For **0-VRAM offline live translation**, import a Bergamot / MarianMT INT8 language pair (~36 MB per pair).
+3. **Configure AI Connection (Optional)**: Under **Settings (设置) → AI connection (AI 连接)**, enter an OpenAI Chat Completions-compatible endpoint (DeepSeek, OpenAI, Gemini OpenAI-compatible endpoint, DashScope/Qwen, etc.), model name, and API key, then click **Save (保存)** and **Test connection (测试连接)**.
+4. **Start Capturing**:
+   - **Live Subtitles & Recording**: Play your course or join a call → pick a scene template → start recording or live subtitles → click **Stop and organize (结束并整理)** when done.
+   - **On-Demand Course Subtitles**: Open **App (应用) → Open course media (打开课程媒体)** to play local media with synchronized subtitles.
+
+> **Cost Note**: System recording, local speech recognition, and local Bergamot translation run offline for free with no API key. Only AI note generation, refinement, Ask AI, and online translation use your configured API provider.
+
+---
+
+## Shortcuts & Settings
+
+### Global Screenshot Shortcuts
 
 | Shortcut | Action |
 | --- | --- |
-| `Ctrl + Shift + 1` | Capture the foreground window |
-| `Ctrl + Shift + 2` | Drag to select a screen region |
-| `Esc` | Cancel region selection |
+| `Ctrl + Shift + 1` | Capture the foreground window as PNG (auto-hides floating bar) |
+| `Ctrl + Shift + 2` | Drag to capture a screen region (dims only outside the selection) |
+| `Esc` | Cancel region selection / exit batch selection mode |
 
-Images are saved as PNG files, and the floating bar is hidden before capture. If another app has reserved a shortcut, use the floating bar button.
-
-The save location is resolved in this order:
-
-1. The custom folder assigned to the current recording or note's topic.
-2. The default screenshot folder selected under **Settings → Storage and data (存储与数据)**.
-3. The `download` folder under the application or project directory, resolved from its location.
-
-Choosing a folder when creating a topic is optional. Use the topic menu to change the folder later or restore the default. Screenshots stay local and are not automatically sent to AI as note attachments.
-
-## Batch recording management
-
-1. Hover over an **Unassigned (未分区)**, topic, or section heading and choose **··· → Batch selection (批量选择)**.
-2. Check recordings individually, or use **Select all (全选)** at the bottom of the sidebar. Select all stays within the current scope, including collapsed entries; a section also includes recordings in its topics.
-3. Click **Delete (删除)**, review the count and warning, and confirm. Use **Cancel (取消)** or `Esc` to leave selection mode.
-
-Deletion removes the selected records and their notes, transcripts, and audio. **It cannot be undone.** Topics, sections, and expansion states are retained. Recordings being captured or processed cannot be selected, and task status is checked again before deletion.
-
-## Settings and appearance
-
-Settings navigation replaces the main navigation in the same sidebar position, opening on **General (常规)**. Returning restores your notes and list state. Navigation does not stop recording or background processing.
+### Settings Overview
 
 | Category | Controls |
 | --- | --- |
-| General (常规) | Note mode, thinking mode, and text chunk length |
-| AI connection (AI 连接) | Endpoint, model, API key, connection test, timeout, and streaming |
-| Local speech model (本地语音模型) | Download or import Whisper small |
-| App updates (应用更新) | Installed version, update check, and automatic checks at startup |
-| Storage and data (存储与数据) | Open the data folder and set the default screenshot folder |
-| Shortcuts (快捷键) | Screenshot shortcut reference |
-| Appearance (外观) | 12 accent colors, 6 light backgrounds, and reset to defaults |
-| About (关于) | App information and installed version |
+| **General (常规)** | Default scene & note mode, auto ghost bubble, thinking mode, chunk length |
+| **AI connection (AI 连接)** | OpenAI-compatible endpoint, model, API key, connection test, timeout & SSE streaming |
+| **Local speech model (本地语音模型)** | Manage local ASR models, VAD, and 0-VRAM local translation pairs |
+| **App updates (应用更新)** | Installed version, manual check, and startup update checks |
+| **Storage and data (存储与数据)** | Open or migrate data folder, configure default screenshot directory |
+| **Shortcuts (快捷键)** | Screenshot and quick-action shortcut reference |
+| **Appearance (外观)** | 12 accent colors, 6 light backgrounds, and reset to defaults |
+| **About (关于)** | Application info and installed version |
 
-Color changes apply immediately, save automatically, and are restored when the app reopens. Cards remain white for readability.
+---
 
-## Usage notes
+## Data & Privacy
 
-- LingNote captures audio from the **default system playback device**. It does not directly record your microphone or screen video; the separate screenshot feature saves still images. Your own microphone speech in an online meeting may be missing, while audio from other applications may also be captured.
-- Use the floating controls when switching windows or minimizing the app. Stopping a recording returns to the main window. Closing the main window hides the app in the system tray; use the tray menu to reopen it or quit.
-- Start another recording while an earlier one is being processed. Recordings and processing results are saved separately.
-- Audio is retained if processing fails. Check the speech model or AI configuration, then retry using the note pane's continue, regenerate, or refine action.
-- Available thinking options depend on the endpoint and model. The setting is disabled for unsupported models.
+- **Local-First Storage**: Audio, transcripts, notes, subtitle caches, and settings default to the `Data` folder (view or migrate to any empty folder under **Settings → Storage and data**; migration preserves the original directory).
+- **On-Device Audio Processing**: Audio capture, sherpa-onnx / Whisper transcription, and Bergamot translation run locally on your machine—raw audio is never uploaded.
+- **Encrypted Credentials**: API keys are encrypted per Windows user via **Windows DPAPI** (re-enter when moving to another PC or user account).
+- **AI Transparency**: Text context is sent to your configured AI endpoint only when you trigger note generation, refinement, Ask AI, or online translation. Always verify critical figures, terms, and definitions using the clickable `[mm:ss]` audio timestamps.
 
-## Data and privacy
+---
 
-Audio, transcripts, notes, and settings default to the project's `Data` folder; existing library bindings continue to use their bound directory. Open **Settings (设置) → Storage and data (存储与数据) → Open data folder (打开数据文件夹)** to find the actual location. **Change folder (更改文件夹)** copies the library to an empty folder and switches immediately, preserving the original. Finish recording, note processing, and model downloads before changing the location. The top right of the main content area also provides **Screenshot gallery (截屏图库)**, which respects the current topic's folder override. Region capture dims only the area outside the selection.
+## Feedback & Acknowledgments
 
-Speech transcription runs on your computer. AI generation and refinement send the relevant transcripts, notes, and text context to your configured service. API keys are encrypted with **Windows DPAPI** for the current Windows user. Enter the key again when moving to a different computer or Windows user.
-
-Speech recognition and AI output can contain errors. Refinement uses model knowledge; the app does not automatically retrieve textbooks or independently fact-check results. Verify important terms, numbers, definitions, and conclusions against the recording and reliable sources. Markdown supports tables, lists, code, and readable representations of common formulas; full typesetting for complex LaTeX is not currently supported.
-
-## Feedback and acknowledgments
-
-Submit bugs and suggestions through **[Issues](https://github.com/Bruce-648/LingNote/issues)**. Include the version, reproduction steps, and screenshots with sensitive information removed. Do not submit API keys or private recordings.
-
-Thanks to NAudio, Whisper.net, whisper.cpp, Markdig, and the .NET ecosystem. See **[THIRD-PARTY-NOTICES](assets/THIRD-PARTY-NOTICES.txt)** for third-party components and licenses.
+- Report bugs or request features via **[Issues](https://github.com/Bruce-648/LingNote/issues)** (include version, steps to reproduce, and redacted screenshots; never share API keys or private recordings).
+- Built with **sherpa-onnx**, **Bergamot / MarianMT**, **LibVLCSharp / VLC**, **NAudio**, **Markdig**, **Whisper**, and the **.NET** ecosystem. See **[THIRD-PARTY-NOTICES.txt](assets/THIRD-PARTY-NOTICES.txt)** for full component licenses.

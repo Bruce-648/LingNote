@@ -9,19 +9,20 @@ public sealed class FloatingBar : Window
 {
     private readonly TextBlock time=new() {FontSize=16,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(6,0,10,0)};
     private readonly Button pause=new() {Padding=new Thickness(10,7,10,7),ToolTip="暂停／继续"};
+    private readonly Button captionsBtn=new() {Padding=new Thickness(8,7,8,7),Margin=new Thickness(3,4,3,4),ToolTip="开启／关闭桌面字幕"};
     private readonly Waveform meter=new() {Width=66,Height=26,Margin=new Thickness(0,0,8,0),VerticalAlignment=VerticalAlignment.Center};
     private readonly GhostMascot ghost=new() {Width=40,Height=46};
     private readonly Button collapse;
     private readonly StackPanel controls;
     private readonly Border bubble;
     private readonly Preferences prefs;
-    private bool compact,transitioning,previousPaused;
+    private bool compact,transitioning,previousPaused,captionsActive;
     private bool hasRecording=true;
     private Point? pressStart;
     public bool IsCompact=>compact;
-    public FloatingBar(Preferences config,Action toggle,Action finish,Action restore,Action<bool>? capture=null)
+    public FloatingBar(Preferences config,Action toggle,Action finish,Action restore,Action<bool>? capture=null,Action? toggleCaptions=null)
     {
-        prefs=config;Title="LingNote 录音控制";Width=414;Height=88;WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
+        prefs=config;Title="LingNote 录音控制";Width=452;Height=88;WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
         AllowsTransparency=true;Background=Brushes.Transparent;Topmost=true;ShowInTaskbar=false;ShowActivated=false;
         SourceInitialized+=(_,_)=>{var handle=new System.Windows.Interop.WindowInteropHelper(this).Handle;SetWindowLong(handle,-20,GetWindowLong(handle,-20)|0x08000000);};
         UseLayoutRounding=true;SnapsToDevicePixels=true;
@@ -37,7 +38,12 @@ public sealed class FloatingBar : Window
         var modes=new Button {Content=UiIcons.Image("chevron",14),ToolTip="截屏选项",Padding=new Thickness(3,7,7,7)};
         var captureMenu=new ActionPopup(modes,width:220);captureMenu.AddShortcut("截取窗口","monitor","Ctrl + Shift + 1",()=>capture?.Invoke(false));captureMenu.AddShortcut("截取区域","region","Ctrl + Shift + 2",()=>capture?.Invoke(true));
         modes.Click+=(_,_)=>captureMenu.Toggle();IsVisibleChanged+=(_,_)=>{if(!IsVisible)captureMenu.Close();};
-        shot.Margin=modes.Margin=new Thickness(0);shot.Background=modes.Background=Brushes.Transparent;var captureButtons=new StackPanel {Orientation=Orientation.Horizontal};captureButtons.Children.Add(shot);captureButtons.Children.Add(modes);controls.Children.Add(new Border {Child=captureButtons,CornerRadius=new CornerRadius(10),Background=new SolidColorBrush(Color.FromRgb(232,238,255)),Margin=new Thickness(5,4,5,4)});controls.Children.Add(open);
+        shot.Margin=modes.Margin=new Thickness(0);shot.Background=modes.Background=Brushes.Transparent;var captureButtons=new StackPanel {Orientation=Orientation.Horizontal};captureButtons.Children.Add(shot);captureButtons.Children.Add(modes);controls.Children.Add(new Border {Child=captureButtons,CornerRadius=new CornerRadius(10),Background=new SolidColorBrush(Color.FromRgb(232,238,255)),Margin=new Thickness(5,4,5,4)});
+        System.Windows.Automation.AutomationProperties.SetName(captionsBtn,"桌面字幕开关");
+        captionsBtn.Click+=(_,_)=>toggleCaptions?.Invoke();
+        SetCaptionsActive(prefs.ShowDesktopCaptions);
+        controls.Children.Add(captionsBtn);
+        controls.Children.Add(open);
         var surface=new Grid {ClipToBounds=true};surface.Children.Add(controls);
         bubble=new Border {Background=Brushes.Transparent,Child=ghost,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,Opacity=0,Visibility=Visibility.Hidden,Cursor=Cursors.Hand,ToolTip="点击展开录音控制；拖动可移动"};surface.Children.Add(bubble);
         root.Children.Add(new FloatingSurface {Margin=new Thickness(4,28,4,4)});
@@ -114,7 +120,7 @@ public sealed class FloatingBar : Window
     public void SetCompact(bool value)
     {
         if(transitioning||compact==value)return;transitioning=true;compact=value;RevealCollapse(false);
-        var targetWidth=value?64:414;var area=SystemParameters.WorkArea;var targetLeft=Math.Clamp(Left+ActualWidth-targetWidth,area.Left,Math.Max(area.Left,area.Right-targetWidth));
+        var targetWidth=value?64:452;var area=SystemParameters.WorkArea;var targetLeft=Math.Clamp(Left+ActualWidth-targetWidth,area.Left,Math.Max(area.Left,area.Right-targetWidth));
         bubble.Visibility=Visibility.Visible;controls.IsHitTestVisible=false;
         var duration=TimeSpan.FromMilliseconds(200);var easing=new CubicEase {EasingMode=EasingMode.EaseInOut};
         controls.BeginAnimation(OpacityProperty,new DoubleAnimation(value?0:1,duration){EasingFunction=easing});
@@ -125,6 +131,28 @@ public sealed class FloatingBar : Window
     }
     private void SavePosition(){prefs.FloatingLeft=Left;prefs.FloatingTop=Top;prefs.Save();}
     private static Button? FindButton(DependencyObject? element){while(element!=null){if(element is Button b)return b;element=VisualTreeHelper.GetParent(element);}return null;}
+    public void SetCaptionsActive(bool active)
+    {
+        captionsActive=active;
+        Brush tint=active?(Brush)FindResource("Accent"):new SolidColorBrush(Color.FromRgb(68,76,88));
+        captionsBtn.Background=active?new SolidColorBrush(Color.FromRgb(232,238,255)):new SolidColorBrush(Color.FromRgb(242,243,245));
+        captionsBtn.ToolTip=active?"关闭桌面字幕":"开启桌面字幕";
+        captionsBtn.Content=BuildSubtitleGlyph(tint);
+    }
+    private static UIElement BuildSubtitleGlyph(Brush stroke)
+    {
+        var canvas=new Canvas {Width=18,Height=18,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};
+        canvas.Children.Add(new System.Windows.Shapes.Path
+        {
+            Data=Geometry.Parse("M2.5,4.2 C2.5,3.3 3.2,2.6 4.1,2.6 H13.9 C14.8,2.6 15.5,3.3 15.5,4.2 V13.8 C15.5,14.7 14.8,15.4 13.9,15.4 H4.1 C3.2,15.4 2.5,14.7 2.5,13.8 Z M5,9.6 H9.5 M11.3,9.6 H13 M5,12.4 H7.2 M9,12.4 H13"),
+            Stroke=stroke,
+            StrokeThickness=1.5,
+            StrokeStartLineCap=PenLineCap.Round,
+            StrokeEndLineCap=PenLineCap.Round,
+            StrokeLineJoin=PenLineJoin.Round
+        });
+        return canvas;
+    }
     public void Update(double seconds,float level,bool paused)
     {
         time.Text=TimeSpan.FromSeconds(seconds).ToString("hh\\:mm\\:ss");if(!paused)meter.Push(level);

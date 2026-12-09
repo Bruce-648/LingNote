@@ -10,6 +10,258 @@ using LingNote;
 
 internal static class SidebarUiChecks
 {
+    public static void PlaybackCaptionReview()
+    {
+        Exception? error=null;
+        var thread=new Thread(()=>
+        {
+            try
+            {
+                var data=Path.Combine(AppContext.BaseDirectory,"playback-test-data",Guid.NewGuid().ToString("N"));
+                Environment.SetEnvironmentVariable("LINGNOTE_DATA",data);
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+                Paths.Init();
+                var app=CreateApplication();
+                var media=Path.Combine(data,"lesson.wav");
+                File.Copy(Path.GetFullPath("assets/chinese-lesson.wav"),media);
+                File.WriteAllText(Path.ChangeExtension(media,".srt"),
+                    "1\n00:00:00,250 --> 00:00:01,000\n這是第一個術語\n\n2\n00:00:01,250 --> 00:00:02,500\n第二行字幕\n");
+                var tracks=TimedSubtitleTrack.Parse("WEBVTT\n\nNOTE note\nignored\n\n00:00.100 --> 00:00.500 align:start\nfirst\n\n00:00.200 --> 00:00.300\nsecond");
+                Check(tracks.At(.1)=="first"&&tracks.At(.25)=="first\nsecond"&&tracks.At(.5)=="","WebVTT 时间边界、重叠与空白区");
+
+                using var cancellation=new CancellationTokenSource();
+                string cached=PlaybackCaptionRuntime.CachePath(media,null,"zh","original");
+                var reopened=Task.Run(async ()=>
+                {
+                    await PlaybackCaptionRuntime.SaveCache(cached,tracks,cancellation.Token);
+                    return await PlaybackCaptionRuntime.ReadCache(cached,cancellation.Token);
+                }).GetAwaiter().GetResult();
+                Check(reopened?.At(.25)=="first\nsecond"&&cached!=PlaybackCaptionRuntime.CachePath(media,null,"ja","original"),
+                    "字幕缓存可重读，切换语言使用独立缓存");
+                var window=new CaptionPlaybackWindow(media,new Preferences(),new NoteService());
+                window.MutePlayback=true;
+                window.Show();
+                Pump();
+                T Control<T>(string name) where T:DependencyObject=>Visuals<T>(window).Single(control=>
+                    System.Windows.Automation.AutomationProperties.GetName(control)==name);
+                var progress=Control<Slider>("播放进度");
+                var captions=Control<TextBlock>("同步字幕");
+                var speed=Control<ComboBox>("播放倍速");
+                var source=Control<ComboBox>("原声语言");
+                Check(source.Items.Count==11&&source.Items.OfType<RecognitionLanguage>().Any(item=>item.Code=="yue")&&
+                    !source.Items.OfType<RecognitionLanguage>().Any(item=>item.Code=="vi"),"原声菜单仅包含可识别并对齐的语言");
+                try { WaitUntil(()=>progress.IsEnabled,7000,"Windows 播放器打开课程音频"); }
+                catch
+                {
+                    Console.WriteLine($"Media diagnostics: position={window.PlaybackSeconds}; "+
+                        string.Join(" | ",Visuals<TextBlock>(window).Select(item=>item.Text)));
+                    throw;
+                }
+                WaitUntil(()=>Visuals<TextBlock>(window).Any(item=>item.Text.StartsWith("字幕已就绪")),3000,"自动加载同名 SRT");
+                progress.Value=.5;
+                WaitUntil(()=>captions.Text=="这是第一个术语",2000,"暂停拖到第一条，界面显示简体字幕");
+                progress.Value=1.1;
+                WaitUntil(()=>captions.Text.Length==0,2000,"拖到字幕间隙时清空字幕");
+                var play=Visuals<Button>(window).Single(button=>button.Content?.ToString()=="播放");
+                play.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                WaitUntil(()=>window.PlaybackSeconds>1.12,1800,"播放时媒体位置持续前进");
+                speed.SelectedItem=2d;
+                try { WaitUntil(()=>captions.Text=="第二行字幕",2500,"两倍速播放按媒体位置切换第二条字幕"); }
+                catch
+                {
+                    Console.WriteLine($"Playback diagnostics: {play.Content}; position={window.PlaybackSeconds}; "+
+                        $"speed={speed.SelectedItem}; current caption={captions.Text}");
+                    throw;
+                }
+                var positions=new List<double>();
+                for(int index=0;index<18;index++) { positions.Add(window.PlaybackSeconds);Wait(15); }
+                var steps=positions.Zip(positions.Skip(1),(before,after)=>after-before).Where(step=>step>0).ToArray();
+                Console.WriteLine($"播放器时钟更新间隔样本（媒体毫秒） · {string.Join(", ",steps.Select(step=>Math.Round(step*1000)))}");
+                play.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                double paused=window.PlaybackSeconds;
+                Wait(150);
+                Check(Math.Abs(window.PlaybackSeconds-paused)<.04,"暂停后媒体时钟停止");
+                window.Close();
+                app.Shutdown();
+            }
+            catch(Exception ex) { error=ex; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if(error!=null) throw new Exception("Playback caption checks failed",error);
+
+        static void Check(bool passed,string name)
+        {
+            if(!passed) throw new InvalidOperationException(name);
+            Console.WriteLine("PASS: "+name);
+        }
+        static void WaitUntil(Func<bool> condition,int timeout,string name)
+        {
+            var timer=System.Diagnostics.Stopwatch.StartNew();
+            while(!condition()&&timer.ElapsedMilliseconds<timeout) Wait(15);
+            Check(condition(),name);
+        }
+    }
+
+    public static void CaptionReview(bool useLoopback)
+    {
+        Exception? error=null;
+        var thread=new Thread(()=>
+        {
+            try {CheckCaptions(useLoopback);}
+            catch(Exception ex) {error=ex;}
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if(error!=null) throw new Exception("Live caption checks failed",error);
+    }
+
+    private static void CheckCaptions(bool useLoopback)
+    {
+        Environment.SetEnvironmentVariable("LINGNOTE_DATA",Path.Combine(AppContext.BaseDirectory,"caption-test-data",Guid.NewGuid().ToString("N")));
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+        Paths.Init();
+        var assets=Path.GetFullPath("assets");
+        File.Copy(Path.Combine(assets,"ggml-small.bin"),Paths.Model);
+        var app=CreateApplication();
+        var window=new MainWindow {Width=920,Height=650};
+        var output="artifacts/caption-check";
+        Directory.CreateDirectory(output);
+        window.Show();
+        Pump();
+        T Field<T>(string name)=>(T)typeof(MainWindow).GetField(name,BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(window)!;
+        void Click(Button button){button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();}
+        void Check(bool ok,string label){if(!ok)throw new Exception(label);Console.WriteLine("PASS: "+label);}
+        bool Until(Func<bool> condition,int milliseconds)
+        {
+            var timer=System.Diagnostics.Stopwatch.StartNew();
+            while(!condition()&&timer.ElapsedMilliseconds<milliseconds) Wait(40);
+            return condition();
+        }
+
+        var language=Field<Button>("LanguageButton");
+        var toggle=Field<CheckBox>("LiveCaptionsToggle");
+        var panel=Field<Border>("CaptionPanel");
+        Check(language.IsVisible&&toggle.IsChecked==false&&!panel.IsVisible,"录音前显示原声语言，字幕默认关闭");
+        Check(System.Text.Json.JsonSerializer.Deserialize<Course>("{}")?.RecognitionLanguage=="auto","旧录音默认使用自动检测");
+        Click(language);
+        var menu=Field<System.Windows.Controls.Primitives.Popup>("LanguagePopup");
+        var search=Field<TextBox>("LanguageSearch");
+        var choices=Field<ListBox>("LanguageResults");
+        Check(choices.Items.Count==11,"录音原声菜单限制为 11 种");
+        search.Text="English";
+        Check(menu.IsOpen&&choices.Items.Count==1&&choices.Items[0] is MainWindow.LanguageOption {Language.Code:"en"},"搜索支持语言的英文名称");
+        EnterLanguage();
+        Check(!menu.IsOpen&&Preferences.Load().RecognitionLanguage=="en","回车确认语言并保存偏好");
+        var target=Field<Button>("TargetLanguageButton");
+        Click(target);
+        Check(menu.PlacementTarget==target&&choices.Items[0] is MainWindow.LanguageOption {Language.Code:"original",Current:true},
+            "目标语言有独立菜单并默认显示原文");
+        Snapshot((FrameworkElement)menu.Child,Path.Combine(output,"language-menu.png"));
+        search.Text="中文";
+        EnterLanguage();
+        Check(Preferences.Load().CaptionLanguage=="zh"&&Field<TextBlock>("TargetLanguageHint").IsVisible,
+            "目标中文写入偏好并显示 AI 翻译提示");
+        Click(target);
+        search.Text="English";
+        EnterLanguage();
+        Check(Preferences.Load().RecognitionLanguage=="en"&&Preferences.Load().CaptionLanguage=="en"&&!Field<TextBlock>("TargetLanguageHint").IsVisible,
+            "分别保存源语言和目标语言");
+        void EnterLanguage()=>search.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+            PresentationSource.FromVisual(search)!,0,System.Windows.Input.Key.Enter) {RoutedEvent=System.Windows.Input.Keyboard.PreviewKeyDownEvent});
+
+        // The checkbox's Click is driven by setting the state first, as WPF does for mouse input.
+        toggle.IsChecked=true;
+        toggle.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Click(Field<Button>("StartButton"));
+        var course=Field<Course>("recording");
+        Check(panel.IsVisible&&!language.IsEnabled&&!target.IsEnabled&&course.RecognitionLanguage=="en"&&course.CaptionLanguage=="en",
+            "录音开始后显示字幕面板并锁定两种语言");
+        using var audio=new NAudio.Wave.AudioFileReader(Path.Combine(assets,"jfk.wav"));
+        var recorder=Field<AudioRecorder>("recorder");
+        using var playback=useLoopback?new NAudio.Wave.WasapiOut(NAudio.CoreAudioApi.AudioClientShareMode.Shared,100):null;
+        var feed=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(30)};
+        var watch=new System.Diagnostics.Stopwatch();
+        if(playback!=null) playback.Init(audio);
+        else
+        {
+            var format=(NAudio.Wave.WaveFormat)typeof(AudioRecorder).GetField("format",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(recorder)!;
+            var capture=typeof(AudioRecorder).GetMethod("OnData",BindingFlags.Instance|BindingFlags.NonPublic)!;
+            var resampled=new NAudio.Wave.SampleProviders.WdlResamplingSampleProvider(audio,format.SampleRate);
+            var mixer=new NAudio.Wave.SampleProviders.MultiplexingSampleProvider([resampled],format.Channels);
+            for(int i=0;i<format.Channels;i++) mixer.ConnectInputToOutput(0,i);
+            NAudio.Wave.IWaveProvider provider=format.BitsPerSample==16
+                ?new NAudio.Wave.SampleProviders.SampleToWaveProvider16(mixer)
+                :new NAudio.Wave.SampleProviders.SampleToWaveProvider(mixer);
+            var buffer=new byte[format.AverageBytesPerSecond/4/format.BlockAlign*format.BlockAlign];
+            long delivered=0;
+            feed.Tick+=(_,_)=>{
+                long due=(long)(watch.Elapsed.TotalSeconds*format.AverageBytesPerSecond/format.BlockAlign)*format.BlockAlign;
+                int length=(int)Math.Clamp(due-delivered,0,buffer.Length);
+                if(length==0) return;
+                int count=provider.Read(buffer,0,length);
+                if(count==0) {feed.Stop();return;}
+                delivered+=count;
+                capture.Invoke(recorder,[null,new NAudio.Wave.WaveInEventArgs(buffer,count)]);
+            };
+        }
+        watch.Start();
+        if(playback!=null) playback.Play();
+        else feed.Start();
+        var draft=Field<TextBlock>("CaptionDraftText");
+        var rows=Field<ItemsControl>("CaptionRows");
+        string LiveText()=>string.Join(" ",rows.Items.Cast<object>().Select(item=>item.GetType().GetProperty("Text")!.GetValue(item)))+" "+draft.Text;
+        Check(Until(()=>!string.IsNullOrWhiteSpace(LiveText()),9500),
+            useLoopback?"在录音过程中从系统播放音频输出字幕":"用英语样本通过录音回调输出实时字幕");
+        Console.WriteLine($"First visible caption: {watch.Elapsed.TotalSeconds:F2}s");
+        var desktopToggle=Field<CheckBox>("DesktopCaptionsToggle");
+        desktopToggle.IsChecked=true;
+        desktopToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var floating=Field<DesktopCaptionWindow>("desktopCaptions");
+        window.WindowState=WindowState.Minimized;
+        Wait(100);
+        Check(floating.IsVisible&&floating.Topmost,"最小化主窗口后桌面字幕保持可见");
+        bool recognizesEnglish=Until(()=>LiveText().Contains("Americ",StringComparison.OrdinalIgnoreCase),12000);
+        window.WindowState=WindowState.Normal;
+        window.Activate();
+        Wait(100);
+        Snapshot(window,Path.Combine(output,"live.png"));
+        Snapshot(floating,Path.Combine(output,"desktop.png"));
+        Check(recognizesEnglish,"实时字幕识别出英语样本关键词。实际字幕 "+LiveText());
+        var captionText=Visuals<TextBlock>(floating).Single(text=>System.Windows.Automation.AutomationProperties.GetName(text)=="桌面字幕正文");
+        Check(captionText.FontSize==16&&((Border)floating.Content).Background is SolidColorBrush {Color:var captionBackground}
+            &&captionBackground==Colors.White,"桌面字幕默认 16 号，字幕面板使用白底");
+        typeof(MainWindow).GetMethod("Settings_Click",BindingFlags.Instance|BindingFlags.NonPublic)!
+            .Invoke(window,[window,new RoutedEventArgs()]);
+        Pump();
+        var fontSize=Visuals<ComboBox>(Field<ContentControl>("SettingsHost"))
+            .Single(choice=>System.Windows.Automation.AutomationProperties.GetName(choice)=="桌面字幕字号");
+        fontSize.SelectedItem=22;Pump();
+        Check(captionText.FontSize==22&&Preferences.Load().DesktopCaptionFontSize==22,"设置字号立即更新正在显示的桌面字幕并保存");
+        typeof(MainWindow).GetMethod("LeaveSettings",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(window,null);
+        Pump();
+        feed.Stop();
+        playback?.Pause();
+        Click(Field<Button>("PauseButton"));
+        Check(Field<TextBlock>("CaptionStatus").Text=="已暂停"&&Field<LiveCaptionSession?>("liveCaptionRun")==null,"暂停时保留字幕并停止识别");
+        string pausedText=LiveText();
+        Wait(500);
+        Check(LiveText()==pausedText,"暂停后丢弃旧推理结果");
+        Click(Field<Button>("PauseButton"));
+        Check(Field<LiveCaptionSession?>("liveCaptionRun")!=null,"继续录音时恢复实时识别");
+        toggle.IsChecked=false;
+        toggle.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Check(!panel.IsVisible&&!floating.IsVisible&&Field<Course>("recording").Id==course.Id,"关闭字幕隐藏两个字幕界面，录音继续");
+        Click(Field<Button>("StopButton"));
+        Check(Until(()=>Field<Course?>("recording")==null&&!Field<bool>("busy"),16000),"录音结束后完成本地转写流程");
+        var saved=new Store().All().Single();
+        Check(saved.RecognitionLanguage=="en"&&saved.CaptionLanguage=="en"&&saved.Transcript.Contains("Americ",StringComparison.OrdinalIgnoreCase),"录音保存两个语言选择和原始转写");
+        Check(saved.Parts.Count>=2&&saved.Parts.All(part=>File.Exists(part.File)),"暂停和结束保留原始 WAV 分段");
+        typeof(MainWindow).GetMethod("Exit",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(window,null);
+    }
+
     public static void DesignReview(bool keepOpen)
     {
         Exception? error=null;
@@ -37,7 +289,7 @@ internal static class SidebarUiChecks
             Check(Field<ContentControl>("SettingsHost").IsVisible&&!Field<Grid>("Workspace").IsVisible,"设置嵌入主窗口并保留侧栏");Snapshot(window,"artifacts/ui-refactor/02-settings.png");
             Check(Field<Border>("Sidebar").Visibility==Visibility.Collapsed,"设置完整替换主侧栏");
             Visuals<Button>(window).Single(b=>b.Tag?.ToString()=="常规").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Wait(120);
-            Check(!Visuals<TextBlock>(window).Any(t=>t.Text=="思考参数协议")&&Visuals<ComboBox>(window).Count()==2,"常规分类保留笔记模式与思考模式");
+            Check(!Visuals<TextBlock>(window).Any(t=>t.Text=="思考参数协议")&&Visuals<ComboBox>(window).Count()==3,"常规分类保留笔记模式、思考模式和桌面字幕字号");
             Snapshot(window,"artifacts/ui-refactor/08-advanced-settings.png");
             var choice=Visuals<ComboBox>(window).Single(c=>c.Items.Contains("Low"));choice.IsDropDownOpen=true;Wait(180);
             var popup=(System.Windows.Controls.Primitives.Popup)choice.Template.FindName("PART_Popup",choice);var menu=(FrameworkElement)popup.Child;menu.UpdateLayout();
@@ -150,7 +402,7 @@ internal static class SidebarUiChecks
         Check(Math.Abs(titleCenter-dock.ActualHeight/2)<1,"录音标题在行内垂直居中");
         Check(Visuals<Button>(item).Single().Visibility==Visibility.Hidden,"录音操作按钮默认隐藏");
         Directory.CreateDirectory("artifacts");Snapshot(window,"artifacts/sidebar-ui-check.png");
-        var settings=new SettingsView(prefs){Owner=window};var settingsShell=new Window {Content=settings,Width=1100,Height=780};settingsShell.Show();Pump();Visuals<Button>(settings).Single(b=>b.Tag?.ToString()=="AI 连接").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();Snapshot(settingsShell,"artifacts/settings-ui-check.png");var updates=Visuals<UpdatePanel>(settings).Single();updates.BringIntoView();Wait(120);Check(Visuals<TextBlock>(updates).Any(t=>t.Text=="当前版本 "+UpdateService.DisplayVersion)&&Visuals<Button>(updates).Any(b=>b.Content?.ToString()=="检查更新"),"设置展示当前版本及检查更新入口");Snapshot(settingsShell,"artifacts/update-settings-ui-check.png");Visuals<Button>(settings).Single(b=>b.Tag?.ToString()=="常规").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();var thinking=(ComboBox)typeof(SettingsView).GetField("thinking",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(settings)!;var protocol=(ComboBox)typeof(SettingsView).GetField("thinkingProtocol",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(settings)!;Check(!protocol.IsVisible&&!Visuals<TextBlock>(settings).Any(t=>t.Text=="思考参数协议")&&Visuals<TextBlock>(settings).Any(t=>t.Text=="笔记模式"),"高级设置隐藏思考参数协议并保留笔记模式");var mode=Visuals<ComboBox>(settings).Single(c=>c.Items.Contains("精编模式 · 录音后自动生成"));Check(mode.SelectedIndex==0,"默认先生成课堂笔记");mode.SelectedIndex=1;var addressBox=(TextBox)typeof(SettingsView).GetField("address",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(settings)!;var modelBox=(TextBox)typeof(SettingsView).GetField("model",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(settings)!;addressBox.Text="https://api.openai.com/v1";modelBox.Text="gpt-test";Check(thinking.Items.Contains("Medium")&&thinking.Items.Contains("XHigh"),"OpenAI 思考强度提供对应选项");addressBox.Text="https://generativelanguage.googleapis.com/v1beta/openai/";modelBox.Text="gemini-3-flash";Check(thinking.Items.Contains("Medium")&&!thinking.Items.Contains("Off")&&!thinking.Items.Contains("Max"),"Gemini 显示当前兼容接口可用的思考强度");addressBox.Text=prefs.BaseUrl;modelBox.Text=prefs.Model;Check(thinking.Items.Cast<object>().Select(x=>x.ToString()).SequenceEqual(new[]{"Off","Low","High","Max"})&&thinking.SelectedIndex==2,"设置按 Off、Low、High、Max 显示并保留默认强度");protocol.SelectedIndex=2;Check(thinking.IsEnabled&&thinking.Items.Cast<object>().Select(x=>x.ToString()).SequenceEqual(new[]{"Off","On"}),"思考开关协议仅显示 Off 和 On");thinking.SelectedIndex=0;settings.Close();settingsShell.Close();Check(Preferences.Load().ThinkingMode=="none"&&Preferences.Load().ThinkingProtocol=="toggle"&&Preferences.Load().GenerationMode=="direct","关闭设置后思考协议、模式和笔记模式持久保存");prefs.ThinkingMode="default";prefs.ThinkingProtocol="auto";prefs.GenerationMode="classroom";prefs.SaveApi();
+        var settings=new SettingsView(prefs){Owner=window};var settingsShell=new Window {Content=settings,Width=1100,Height=780};settingsShell.Show();Pump();Visuals<Button>(settings).Single(b=>b.Tag?.ToString()=="关于与更新").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();Snapshot(settingsShell,"artifacts/settings-ui-check.png");var updates=Visuals<UpdatePanel>(settings).Single();updates.BringIntoView();Wait(120);Check(Visuals<TextBlock>(updates).Any(t=>t.Text=="当前版本 "+UpdateService.DisplayVersion)&&Visuals<Button>(updates).Any(b=>b.Content?.ToString()=="检查更新"),"设置展示当前版本及检查更新入口");Snapshot(settingsShell,"artifacts/update-settings-ui-check.png");Visuals<Button>(settings).Single(b=>b.Tag?.ToString()=="常规").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();var thinking=(ComboBox)typeof(SettingsView).GetField("thinking",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(settings)!;var protocol=(ComboBox)typeof(SettingsView).GetField("thinkingProtocol",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(settings)!;Check(!protocol.IsVisible&&!Visuals<TextBlock>(settings).Any(t=>t.Text=="思考参数协议")&&Visuals<TextBlock>(settings).Any(t=>t.Text=="笔记模式"),"高级设置隐藏思考参数协议并保留笔记模式");var mode=Visuals<ComboBox>(settings).Single(c=>c.Items.Contains("精编模式 · 录音后自动生成"));Check(mode.SelectedIndex==0,"默认先生成课堂笔记");mode.SelectedIndex=1;var addressBox=(TextBox)typeof(SettingsView).GetField("address",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(settings)!;var modelBox=(TextBox)typeof(SettingsView).GetField("model",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(settings)!;addressBox.Text="https://api.openai.com/v1";modelBox.Text="gpt-test";Check(thinking.Items.Contains("Medium")&&thinking.Items.Contains("XHigh"),"OpenAI 思考强度提供对应选项");addressBox.Text="https://generativelanguage.googleapis.com/v1beta/openai/";modelBox.Text="gemini-3-flash";Check(thinking.Items.Contains("Medium")&&!thinking.Items.Contains("Off")&&!thinking.Items.Contains("Max"),"Gemini 显示当前兼容接口可用的思考强度");addressBox.Text=prefs.BaseUrl;modelBox.Text=prefs.Model;Check(thinking.Items.Cast<object>().Select(x=>x.ToString()).SequenceEqual(new[]{"Off","Low","High","Max"})&&thinking.SelectedIndex==2,"设置按 Off、Low、High、Max 显示并保留默认强度");protocol.SelectedIndex=2;Check(thinking.IsEnabled&&thinking.Items.Cast<object>().Select(x=>x.ToString()).SequenceEqual(new[]{"Off","On"}),"思考开关协议仅显示 Off 和 On");thinking.SelectedIndex=0;settings.Close();settingsShell.Close();Check(Preferences.Load().ThinkingMode=="none"&&Preferences.Load().ThinkingProtocol=="toggle"&&Preferences.Load().GenerationMode=="direct","关闭设置后思考协议、模式和笔记模式持久保存");prefs.ThinkingMode="default";prefs.ThinkingProtocol="auto";prefs.GenerationMode="classroom";prefs.SaveApi();
         var activePrefs=Field<Preferences>("prefs");activePrefs.GenerationMode="direct";activePrefs.SaveApi();
         var floating=Field<FloatingBar>("floating");
         window.WindowState=WindowState.Minimized;Pump();
@@ -350,6 +602,59 @@ internal static class SidebarUiChecks
         Snapshot(window,"artifacts/thin-scrollbar-ui-check.png");
         finishBoth.SetResult();deadline.Restart();while(Field<bool>("busy")&&deadline.ElapsedMilliseconds<10000)Pump();
         Check(!Field<bool>("busy")&&Field<Course>("selected").Id==longNote.Id&&store.All().Single(c=>c.Id==automaticSaved.Id).EnhancedNote.Contains("完善结果"),"并发完善完成后分别保存结果且不抢回当前记录");
+        var deleteRequestReady=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseDeletedResponse=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lateServer=Task.Run(async()=>{
+            var context=await parallelListener.GetContextAsync();
+            using(var reader=new StreamReader(context.Request.InputStream))await reader.ReadToEndAsync();
+            deleteRequestReady.TrySetResult();
+            await releaseDeletedResponse.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            context.Response.Close();
+        });
+        var mistaken=new Course {Title="整理中删除的测试录音"};
+        Directory.CreateDirectory(mistaken.Folder);
+        var mistakenAudio=Path.Combine(mistaken.Folder,"part-00000.wav");
+        File.Copy(Path.GetFullPath("assets/jfk.wav"),mistakenAudio);
+        mistaken.Parts.Add(new AudioPart {File=mistakenAudio,Done=true,Text="这是一段用于测试删除的录音。"});
+        store.Save(mistaken);Show(mistaken);
+        var mistakenTask=(Task)run.Invoke(window,[mistaken,false,null,null])!;
+        deadline.Restart();while(!deleteRequestReady.Task.IsCompleted&&deadline.ElapsedMilliseconds<10000)Pump();
+        var deleteButton=Field<Button>("DeleteProcessingButton");
+        Check(deleteRequestReady.Task.IsCompleted&&deleteButton.IsVisible&&deleteButton.IsEnabled,"AI 请求进行中显示可用的删除录音入口");
+        ConfirmDeletion("取消");
+        Check(!mistakenTask.IsCompleted&&File.Exists(mistakenAudio),"取消删除确认保留录音和正在进行的整理");
+        ConfirmDeletion("取消整理并删除");
+        deadline.Restart();while((!mistakenTask.IsCompleted||Directory.Exists(mistaken.Folder))&&deadline.ElapsedMilliseconds<10000)Pump();
+        Check(mistakenTask.IsCompleted&&!Field<bool>("busy")&&!Directory.Exists(mistaken.Folder)&&
+            store.All().All(c=>c.Id!=mistaken.Id),"整理未返回时取消任务并删除音频、转写和笔记记录");
+        releaseDeletedResponse.TrySetResult();
+        deadline.Restart();while(!lateServer.IsCompleted&&deadline.ElapsedMilliseconds<4000)Pump();
+        store.Save(mistaken);
+        Check(store.All().All(c=>c.Id!=mistaken.Id)&&store.All().Any(c=>c.Id==longNote.Id),"迟到的整理结果和旧对象无法恢复已删除录音");
+        void ConfirmDeletion(string action)
+        {
+            bool accepted=false;
+            var timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(50)};
+            timer.Tick+=(_,_)=>{
+                var dialog=app.Windows.OfType<ConfirmWindow>().FirstOrDefault(item=>item.IsVisible&&item.Owner==window);
+                if(dialog==null) return;
+                timer.Stop();
+                var button=LogicalButtons(dialog).FirstOrDefault(item=>Equals(item.Content,action));
+                if(button==null) {dialog.DialogResult=false;return;}
+                accepted=true;
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            };
+            timer.Start();
+            Click(deleteButton);
+            timer.Stop();
+            Check(accepted,"确认弹窗提供「"+action+"」");
+            static IEnumerable<Button> LogicalButtons(DependencyObject node)
+            {
+                if(node is Button button) yield return button;
+                foreach(var nested in LogicalTreeHelper.GetChildren(node).OfType<DependencyObject>())
+                    foreach(var found in LogicalButtons(nested)) yield return found;
+            }
+        }
         parallelListener.Close();
 
         floating.Update(12,.1f,false);floating.Show();floating.SetCompact(false);Wait(340);
@@ -371,5 +676,5 @@ internal static class SidebarUiChecks
     private static void Wait(int milliseconds){var frame=new DispatcherFrame();var timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(milliseconds)};timer.Tick+=(_,_)=>{timer.Stop();frame.Continue=false;};timer.Start();Dispatcher.PushFrame(frame);}
     private static string FrameHash(FrameworkElement element){var bitmap=new RenderTargetBitmap((int)element.ActualWidth,(int)element.ActualHeight,96,96,PixelFormats.Pbgra32);bitmap.Render(element);var bytes=new byte[bitmap.PixelWidth*bitmap.PixelHeight*4];bitmap.CopyPixels(bytes,bitmap.PixelWidth*4,0);return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));}
     private static IEnumerable<T> Visuals<T>(DependencyObject root) where T:DependencyObject {for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++){var child=VisualTreeHelper.GetChild(root,i);if(child is T match)yield return match;foreach(var descendant in Visuals<T>(child))yield return descendant;}}
-    private static void Snapshot(Window window,string path){window.UpdateLayout();var bitmap=new RenderTargetBitmap((int)window.ActualWidth,(int)window.ActualHeight,96,96,PixelFormats.Pbgra32);bitmap.Render(window);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));using var stream=File.Create(path);encoder.Save(stream);}
+    private static void Snapshot(FrameworkElement element,string path){element.UpdateLayout();var bitmap=new RenderTargetBitmap((int)element.ActualWidth,(int)element.ActualHeight,96,96,PixelFormats.Pbgra32);bitmap.Render(element);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));using var stream=File.Create(path);encoder.Save(stream);}
 }

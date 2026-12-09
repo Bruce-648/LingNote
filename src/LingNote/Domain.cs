@@ -40,11 +40,20 @@ public static class Paths
         return DefaultDirectory;
     }
     public static string Models => Path.Combine(Root, "models");
-    public static string Model => Path.Combine(Models, "ggml-small.bin");
+    public static string SherpaRoot => Path.Combine(Models, "sherpa-onnx");
+    public static string SherpaStreaming => Path.Combine(SherpaRoot, "streaming");
+    public static string SherpaSenseVoice => Path.Combine(SherpaRoot, "sense-voice");
+    public static string SherpaVad => Path.Combine(SherpaRoot, "vad");
+    public static string LocalTranslate => Path.Combine(Models, "local-translate");
+    public static string Model => SherpaStreaming;
     public static void Init() { Directory.CreateDirectory(Root); Directory.CreateDirectory(Models); }
 }
 public sealed class Preferences
 {
+    internal const int DefaultDesktopCaptionFontSize=16;
+    internal static readonly int[] DesktopCaptionFontSizes=[12,14,16,18,20,22,24,26,28];
+    internal static int NormalizeDesktopCaptionFontSize(int size)=>
+        DesktopCaptionFontSizes.Contains(size)?size:DefaultDesktopCaptionFontSize;
     public string BaseUrl { get; set; } = "https://api.deepseek.com/v1";
     public string Model { get; set; } = "deepseek-chat";
     public string EncryptedKey { get; set; } = "";
@@ -62,6 +71,8 @@ public sealed class Preferences
     public string ThinkingMode { get; set; } = "default";
     public string ThinkingProtocol { get; set; } = "auto";
     public string GenerationMode { get; set; } = "classroom";
+    public bool AutoOrganizeAfterRecording { get; set; } = true;
+    public string CustomScenePrompt { get; set; } = "";
     public string ThemeAccent {get;set;}="#1263F1";
     public string ThemeBackground {get;set;}="#FFFFFF";
     public string ScreenshotDirectory {get;set;}="";
@@ -72,8 +83,29 @@ public sealed class Preferences
     public double FloatingLeft { get; set; } = -1;
     public double FloatingTop { get; set; } = 48;
     public bool ShowFloatingBall { get; set; } = true;
-    public string GetKey() => string.IsNullOrEmpty(EncryptedKey) ? "" : Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(EncryptedKey), null, DataProtectionScope.CurrentUser));
-    public void SetKey(string key) => EncryptedKey = string.IsNullOrWhiteSpace(key) ? "" : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(key.Trim()), null, DataProtectionScope.CurrentUser));
+    public string RecognitionLanguage { get; set; } = "auto";
+    public string CaptionLanguage { get; set; } = "original";
+    public bool ShowLiveCaptions { get; set; }
+    public bool ShowDesktopCaptions { get; set; }
+    public bool ShowBilingualCaptions { get; set; } = true;
+    public int DesktopCaptionFontSize { get; set; }=DefaultDesktopCaptionFontSize;
+    public string AsrProvider { get; set; } = "dashscope";
+    public string AsrBaseUrl { get; set; } = "";
+    public string AsrModel { get; set; } = "paraformer-realtime-v2";
+    public string AsrEncryptedKey { get; set; } = "";
+    public string CaptionGlossary { get; set; } = "";
+    public string CaptionTranslationMode { get; set; } = "auto";
+    public string CaptionTranslationBaseUrl { get; set; } = "";
+    public string CaptionTranslationModel { get; set; } = "";
+    public string InterpretOutputDevice { get; set; } = "";
+    public string TtsModel { get; set; } = "tts-1";
+    public string GetKey() => Unprotect(EncryptedKey);
+    public void SetKey(string key) => EncryptedKey = Protect(key);
+    public string GetAsrKey() => Unprotect(AsrEncryptedKey);
+    public void SetAsrKey(string key) => AsrEncryptedKey = Protect(key);
+    public string[] GlossaryTerms() => CaptionGlossary.Split([',', '，', ';', '；', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).Take(60).ToArray();
+    private static string Unprotect(string encrypted) => string.IsNullOrEmpty(encrypted) ? "" : Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(encrypted), null, DataProtectionScope.CurrentUser));
+    private static string Protect(string plain) => string.IsNullOrWhiteSpace(plain) ? "" : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(plain.Trim()), null, DataProtectionScope.CurrentUser));
     private static readonly object settingsGate=new();
     private static string SettingsFile=>Path.Combine(Paths.Root,"settings.json");
     public static Preferences Load()
@@ -94,7 +126,7 @@ public sealed class Preferences
         lock(settingsGate) {
             Paths.Init();
             if(!apiChanged && (File.Exists(SettingsFile)||File.Exists(SettingsFile+".bak"))) {
-                var saved=Load();BaseUrl=saved.BaseUrl;Model=saved.Model;EncryptedKey=saved.EncryptedKey;ThinkingMode=saved.ThinkingMode;ThinkingProtocol=saved.ThinkingProtocol;GenerationMode=saved.GenerationMode;RequestTimeoutSeconds=saved.RequestTimeoutSeconds;Stream=saved.Stream;ChunkCharacters=saved.ChunkCharacters;
+                var saved=Load();BaseUrl=saved.BaseUrl;Model=saved.Model;EncryptedKey=saved.EncryptedKey;ThinkingMode=saved.ThinkingMode;ThinkingProtocol=saved.ThinkingProtocol;GenerationMode=saved.GenerationMode;CustomScenePrompt=saved.CustomScenePrompt;RequestTimeoutSeconds=saved.RequestTimeoutSeconds;Stream=saved.Stream;ChunkCharacters=saved.ChunkCharacters;AsrProvider=saved.AsrProvider;AsrBaseUrl=saved.AsrBaseUrl;AsrModel=saved.AsrModel;AsrEncryptedKey=saved.AsrEncryptedKey;CaptionGlossary=saved.CaptionGlossary;CaptionTranslationMode=saved.CaptionTranslationMode;CaptionTranslationBaseUrl=saved.CaptionTranslationBaseUrl;CaptionTranslationModel=saved.CaptionTranslationModel;InterpretOutputDevice=saved.InterpretOutputDevice;TtsModel=saved.TtsModel;
             }
             var temporary=SettingsFile+"."+Guid.NewGuid().ToString("N")+".tmp";
             try {File.WriteAllText(temporary,JsonSerializer.Serialize(this));
@@ -120,11 +152,18 @@ public sealed class Course : System.ComponentModel.INotifyPropertyChanged
     public double Seconds { get; set; }
     public string State { get; set; } = "录音中";
     public bool DirectRefinement { get; set; }
+    public string RecognitionLanguage { get; set; } = "auto";
+    public string CaptionLanguage { get; set; } = "original";
     public string EnhancedNote { get; set; } = "";
     public List<string> EnhancedVersions { get; set; } = new();
     public List<string> EnhancedDrafts { get; set; } = new();
     public string EnhancedFingerprint { get; set; } = "";
     public string Note { get; set; } = "";
+    public string SceneId { get; set; } = "";
+    public Dictionary<string,string> SceneNotes { get; set; } = new();
+    public string QuickNotes { get; set; } = "";
+    public string TranslatedTranscript { get; set; } = "";
+    public List<CourseScreenshot> Screenshots { get; set; } = [];
     public string Error { get; set; } = "";
     public List<AudioPart> Parts { get; set; } = [];
     public List<string> Versions { get; set; } = [];
@@ -142,3 +181,4 @@ public sealed class AudioPart
     public bool Done { get; set; }
     public string Text { get; set; } = "";
 }
+public sealed record CourseScreenshot(double Offset,string File);

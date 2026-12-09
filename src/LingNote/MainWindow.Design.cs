@@ -15,6 +15,7 @@ public partial class MainWindow
         Sidebar.AddHandler(Mouse.PreviewMouseWheelEvent,new MouseWheelEventHandler(NoteWheel),true);Editor.AddHandler(Mouse.PreviewMouseWheelEvent,new MouseWheelEventHandler(NoteWheel),true);
         Preview.AddHandler(Mouse.PreviewMouseWheelEvent,new MouseWheelEventHandler(NoteWheel),true);EnhancedPreview.AddHandler(Mouse.PreviewMouseWheelEvent,new MouseWheelEventHandler(NoteWheel),true);
         foreach(var editor in new FrameworkElement[]{Preview,Editor,EnhancedPreview,EnhancedLive})AttachNoteScrollbars(editor);
+        SetupCaptions();
         WindowFrame.Attach(this); RevealActions(TopicsHeaderRow,AddTopicButton);RevealActions(UnassignedHeaderRow,UnassignedMore,UnassignedNew);StateChanged+=(_,_)=>{WindowOutline.CornerRadius=new CornerRadius(WindowState==WindowState.Maximized?0:10);WindowOutline.Visibility=WindowState==WindowState.Maximized?Visibility.Collapsed:Visibility.Visible;};
         MinimizeCaption.Content=UiIcons.Image("minimize",16);MaximizeCaption.Content=UiIcons.Image("maximize",16);CloseCaption.Content=UiIcons.Image("close",16);SidebarToggle.Content=UiIcons.Image("sidebar",20);UpdateSections();draftTopic=prefs.ActiveTopic;draftSection=prefs.ActiveSection;UnassignedNew.Content=UiIcons.Image("edit",16);AddTopicButton.Content=UiIcons.Image("plus",16);NewButton.Content=UiIcons.Label("plus","新录音",true);StartButton.Content=UiIcons.Label("play","开始录音",true);StopButton.Content=UiIcons.Label("stop","结束并整理",true);FloatButton.Content=UiIcons.Image("open",24);
         toastTimer.Tick+=(_,_)=> {toastTimer.Stop();Hint.Text="";};
@@ -66,29 +67,38 @@ public partial class MainWindow
         ClassroomSaved.Visibility=has&&!viewingRecording?Visibility.Visible:Visibility.Collapsed;
         GenerateButton.Visibility=Visibility.Collapsed;
         RegenerateButton.IsEnabled=has&&!SelectedProcessing&&recording?.Id!=selected?.Id;
-        var direct=selected?.DirectRefinement==true;var current=CurrentNote(selected);
-        RegenerateButton.Content=direct?(string.IsNullOrWhiteSpace(current)?"生成精编笔记":"重新精编笔记"):(string.IsNullOrWhiteSpace(current)?"继续整理课堂笔记":"重新整理课堂笔记");
-        NoteTab.Content="笔记";
-        CopyButton.ToolTip=direct?"复制精编笔记；转写页复制转写内容":"复制课堂笔记；转写页复制转写内容";
-        ExportButton.ToolTip=direct?"导出精编笔记":"导出课堂笔记";
-        ClassroomHeading.Text=transcriptView?"转写":direct?"精编笔记":"课堂笔记";
+        var scene=SceneTemplates.Get(ActiveSceneId(selected));
+        var direct=selected?.DirectRefinement==true&&scene.Id=="classroom";
+        var current=CurrentNote(selected);
+        RegenerateButton.Content=direct?(string.IsNullOrWhiteSpace(current)?"生成精编笔记":"重新精编笔记")
+            :(string.IsNullOrWhiteSpace(current)?scene.ActionVerb:"重新"+scene.ActionVerb);
+        NoteTab.Content="整理视图";
+        CopyButton.ToolTip=direct?"复制精编笔记；转写页复制转写内容":$"复制{scene.Name}；转写页复制转写内容";
+        ExportButton.ToolTip=direct?"导出精编笔记":$"导出{scene.Name}";
+        ClassroomHeading.Text=transcriptView?"原始转写":direct?"精编笔记":scene.Name;
+        if(ClassroomSubtitle!=null) ClassroomSubtitle.Text=transcriptView?"带时间戳的完整录音转写":scene.Subtitle;
+        SyncSceneStudioControls();
         ClassroomActions.Visibility=has?Visibility.Visible:Visibility.Collapsed;
         RegenerateButton.Visibility=ExportButton.Visibility=transcriptView?Visibility.Collapsed:Visibility.Visible;
         NewButton.IsEnabled=!active&&!stoppingRecording;
         PauseButton.IsEnabled=StopButton.IsEnabled=active&&!stoppingRecording;
-        CancelButton.Visibility=SelectedProcessing?Visibility.Visible:Visibility.Collapsed;
+        bool deleting=selected!=null&&deletingRecordings.Contains(selected.Id);
+        CancelButton.Visibility=SelectedProcessing&&!deleting?Visibility.Visible:Visibility.Collapsed;
+        DeleteProcessingButton.Visibility=SelectedProcessing?Visibility.Visible:Visibility.Collapsed;
+        DeleteProcessingButton.IsEnabled=!deleting;
+        DeleteProcessingButton.Content=deleting?"正在删除…":"删除录音";
         Editor.IsReadOnly=Preview.IsReadOnly=!has||transcriptView||SelectedProcessing;
-        EmptyTitle.Text=viewingRecording?"正在记录课程":has?"暂无笔记":"准备好就开始";
-        EmptySubtitle.Text=viewingRecording?"结束后自动转写并生成笔记。":has?"可从课程右键菜单回放录音":"播放课程，点击上方开始录音";
+        EmptyTitle.Text=viewingRecording?"正在记录声音":has?$"尚未生成「{scene.Name}」":"准备好就开始";
+        EmptySubtitle.Text=viewingRecording?"结束后将按设置自动保存或整理。":has?$"点击右上角「{scene.ActionVerb}」即可基于同一份录音生成":"播放课程、讲座或会议，点击上方开始录音";
         CopyButton.IsEnabled=!string.IsNullOrWhiteSpace(transcriptView?selected?.Transcript:current);
         ExportButton.IsEnabled=!string.IsNullOrWhiteSpace(current);
         EditToggle.IsEnabled=has&&!SelectedProcessing&&!transcriptView;
         GroupButton.IsEnabled=true;UnassignedNew.IsEnabled=!active&&!stoppingRecording;AddTopicButton.IsEnabled=!busy&&!active;
-        bool dual=!direct&&!transcriptView&&selected!=null&&!viewingRecording;
+        bool dual=scene.SupportsRefinementPane&&!direct&&!transcriptView&&selected!=null&&!viewingRecording;
         EnhancedPane.Visibility=dual?Visibility.Visible:Visibility.Collapsed;
         NoteSplitter.Visibility=dual?Visibility.Visible:Visibility.Collapsed;
         Grid.SetColumnSpan(ClassroomPane,dual?1:3);
-        OpenEnhanceButton.Visibility=has&&!direct&&!transcriptView&&!dual?Visibility.Visible:Visibility.Collapsed;
+        OpenEnhanceButton.Visibility=scene.SupportsRefinementPane&&has&&!direct&&!transcriptView&&!dual?Visibility.Visible:Visibility.Collapsed;
         OpenEnhanceButton.IsEnabled=has&&!SelectedProcessing&&!string.IsNullOrWhiteSpace(selected?.Note)&&recording?.Id!=selected?.Id;
         EnhanceButton.IsEnabled=has&&!SelectedProcessing&&recording?.Id!=selected?.Id&&!string.IsNullOrWhiteSpace(selected?.Note);
         EnhanceButton.Content=string.IsNullOrWhiteSpace(selected?.EnhancedNote)?"生成精编笔记":"重新精编笔记";
@@ -103,6 +113,7 @@ public partial class MainWindow
         EnhancedRestore.IsEnabled=has&&!SelectedProcessing&&selected!.EnhancedVersions.Count>0;
         UpdateResponsiveLayout();
         UpdateEnhancementDisplay();
+        UpdateCaptionControls();
         HighlightTopicRecord();
         NoteTab.Background=transcriptView?Brushes.Transparent:new SolidColorBrush(Color.FromRgb(242,242,242));
         TranscriptTab.Background=transcriptView?new SolidColorBrush(Color.FromRgb(242,242,242)):Brushes.Transparent;
@@ -122,7 +133,9 @@ public partial class MainWindow
     private void UnassignedToggle_Click(object sender,RoutedEventArgs e) {prefs.UnassignedCollapsed=!prefs.UnassignedCollapsed;prefs.Save();UpdateSections();}
     private void AppMenu_Click(object sender,RoutedEventArgs e)
     {
-        var menu=new ActionPopup((FrameworkElement)sender,width:160);menu.Add("新录音","plus",()=>New_Click(this,new RoutedEventArgs()),recording==null);menu.Add("设置","settings",()=>Settings_Click(this,new RoutedEventArgs()),true);menu.Separator();menu.Add("退出","close",Exit);menu.Open();
+        var menu=new ActionPopup((FrameworkElement)sender,width:180);menu.Add("新录音","plus",()=>New_Click(this,new RoutedEventArgs()),recording==null);
+        menu.Add("打开课程媒体","play",OpenCourseMedia,recording==null&&!stoppingRecording);
+        menu.Add("设置","settings",()=>Settings_Click(this,new RoutedEventArgs()),true);menu.Separator();menu.Add("退出","close",Exit);menu.Open();
     }
     private void EditMenu_Click(object sender,RoutedEventArgs e)
     {
@@ -141,20 +154,29 @@ public partial class MainWindow
     private void SetGrouping(bool topic) {SaveEditor();prefs.GroupUnassignedByDay=topic;prefs.Save();RefreshHistory(selected?.Id);}
     private void History_RightClick(object sender,MouseButtonEventArgs e)
     {
-        if(busy||recording!=null||sender is not ListBoxItem row||row.DataContext is not Course course)return;
+        if(sender is not ListBoxItem row||row.DataContext is not Course course)return;
         e.Handled=true;OpenRecordMenu(row,course,true);
     }
     private ActionPopup? recordMenu;
     private void RecordMore_Click(object sender,RoutedEventArgs e) {if(sender is FrameworkElement row && row.DataContext is Course course)OpenRecordMenu(row,course,false);e.Handled=true;}
     private void OpenRecordMenu(FrameworkElement row,Course course,bool pointer)
     {
-        if(busy||recording!=null)return;row.Focus();ShowCourse(course);
+        if(recording?.Id==course.Id||deletingRecordings.Contains(course.Id))return;
+        bool processing=processingCourses.ContainsKey(course.Id);
+        if(!processing&&(busy||recording!=null))return;
+        row.Focus();ShowCourse(course);
         var menu=new ActionPopup(row,pointer);recordMenu=menu;
+        if(processing)
+        {
+            menu.Add("取消整理并删除","trash",()=>DeleteCourse(course));
+            Dispatcher.BeginInvoke(()=>menu.Open(),DispatcherPriority.ContextIdle);
+            return;
+        }
         menu.Add("重命名","edit",()=> {var title=TextPrompt.Ask(this,"重命名课程",course.Title);if(title!=null){course.Title=title;store.Save(course);RefreshHistory(course.Id);}});
         menu.Add("移至分区…","folder",()=>ChooseSection(row,false,null,course));
         menu.Add("移至主题…","folder",()=> {var topic=TextPrompt.Ask(this,"课程主题",course.Topic,true,prefs.Topics.Concat(store.All().Select(c=>c.Topic)).Where(t=>!string.IsNullOrWhiteSpace(t)).Distinct().ToArray());if(topic!=null){course.Topic=topic;course.SectionId="";if(topic.Length>0&&!prefs.Topics.Contains(topic)){prefs.Topics.Add(topic);prefs.Save();}store.Save(course);RefreshHistory(course.Id);Hint.Text=topic.Length==0?"已移至未分区":"已移至「"+topic+"」";}});
         menu.Separator();
-        menu.Add("回放录音片段","play",()=>new PlaybackWindow(course){Owner=this}.ShowDialog(),course.Parts.Count>0);
+        menu.Add("回放录音片段","play",()=>OpenRecordingPlayback(course),course.Parts.Count>0);
         if(course.Versions.Count>0)menu.Add("恢复上一版笔记","restore",()=>{SaveEditor();var last=course.Versions[^1];course.Versions.RemoveAt(course.Versions.Count-1);course.Versions.Insert(0,course.Note);course.Note=last;store.Save(course);ShowCourse(course);});
         if(!string.IsNullOrWhiteSpace(course.Note))menu.Add("重新整理笔记","restore",()=>Generate_Click(this,new RoutedEventArgs()));
         menu.Separator();menu.Add("删除课程和录音","trash",()=>DeleteCourse(course));Dispatcher.BeginInvoke(()=>menu.Open(),DispatcherPriority.ContextIdle);

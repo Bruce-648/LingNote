@@ -89,7 +89,13 @@ public partial class MainWindow
             if(visible)floating.Hide();await Task.Delay(160);
             var image=CaptureService.Grab(bounds);
             if(region){var overlay=new CaptureOverlay(image,bounds);if(overlay.ShowDialog()!=true)return;image=overlay.Result!;}
-            var file=CaptureService.Save(image,directory);Hint.Text="截屏已保存："+file;tray.ShowBalloonTip(2200,"截屏已保存",file,System.Windows.Forms.ToolTipIcon.Info);
+            var file=CaptureService.Save(image,directory);
+            if(recording!=null)
+            {
+                recording.Screenshots.Add(new CourseScreenshot(recorder.Elapsed,file));
+                store.Save(recording);
+            }
+            Hint.Text="截屏已保存："+file;tray.ShowBalloonTip(2200,"截屏已保存",file,System.Windows.Forms.ToolTipIcon.Info);
         }catch(Exception ex){Hint.Text="截屏失败："+ex.Message;tray.ShowBalloonTip(2500,"截屏失败",ex.Message,System.Windows.Forms.ToolTipIcon.Error);}
         finally {
             capturing=false;

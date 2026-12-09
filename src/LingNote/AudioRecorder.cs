@@ -27,6 +27,8 @@ public sealed class AudioRecorder : IDisposable
     public float Level { get; private set; }
     public event Action<AudioPart>? PartReady;
     public event Action<string>? Fault;
+    // Synchronous tap. Consumers copy any bytes they need before the capture callback returns.
+    internal event Action<WaveFormat,byte[],int,int,double>? PcmWritten;
     public void Begin(string destination, int nextIndex=0, double startOffset=0) { folder=destination; index=nextIndex; TotalSeconds=startOffset; Directory.CreateDirectory(folder); Resume(); }
     public void Resume()
     {
@@ -59,7 +61,14 @@ public sealed class AudioRecorder : IDisposable
     private void Write(byte[] bytes,int at,int count)
     {
         long limit=Aligned(30d*format.AverageBytesPerSecond);
-        while(count>0) { int take=(int)Math.Min(count,limit-partBytes); writer!.Write(bytes,at,take); written+=take; partBytes+=take; at+=take; count-=take; if(partBytes>=limit) { Commit(); OpenPart(); } }
+        while(count>0)
+        {
+            int take=(int)Math.Min(count,limit-partBytes);
+            writer!.Write(bytes,at,take);
+            PcmWritten?.Invoke(format,bytes,at,take,offset+(double)written/format.AverageBytesPerSecond);
+            written+=take; partBytes+=take; at+=take; count-=take;
+            if(partBytes>=limit) { Commit(); OpenPart(); }
+        }
     }
     private void Commit()
     {

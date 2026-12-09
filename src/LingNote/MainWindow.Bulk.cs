@@ -16,7 +16,7 @@ public partial class MainWindow
         "section"=>LibrarySections.SectionOf(prefs,course)==bulkScope,
         _=>false
     };
-    private bool BulkEligible(Course course)=>recording?.Id!=course.Id&&!processingCourses.ContainsKey(course.Id);
+    private bool BulkEligible(Course course)=>recording?.Id!=course.Id&&!processingCourses.ContainsKey(course.Id)&&!deletingRecordings.Contains(course.Id);
     private List<Course> BulkCandidates()=>store.All().Where(c=>InBulkScope(c)&&BulkEligible(c)).ToList();
     private void BeginBulkSelection(string kind,string scope,string label)
     {

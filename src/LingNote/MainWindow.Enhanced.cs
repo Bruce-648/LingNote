@@ -15,7 +15,7 @@ public partial class MainWindow
         UpdateControls();
         string note;
         try {note=await EnhancementWorker.Generate(course,prefs,ct,new Progress<EnhancementWorker.Update>(update=>{
-            if(!processingCourses.ContainsKey(course.Id)||!enhancementStatus.ContainsKey(course.Id))return;
+            if(!processingCourses.ContainsKey(course.Id)||!enhancementStatus.ContainsKey(course.Id)||deletingRecordings.Contains(course.Id))return;
             if(update.Kind=="preview")enhancementPreview[course.Id]=update.Text;else enhancementStatus[course.Id]=update.Text;
             if(selected?.Id!=course.Id)return;
             UpdateEnhancementDisplay();

@@ -15,6 +15,12 @@ if(args.Contains("--readability-review")){await QualityReview.Readability();retu
 if(args.Contains("--quality-review")){await QualityReview.Run(args.Contains("--short-only"));return;}
 if(args.Contains("--design-review")){SidebarUiChecks.DesignReview(args.Contains("--keep-open"));return;}
 if(args.Contains("--ui-check")) { SidebarUiChecks.Run(); return; }
+if(args.Contains("--caption-check")) { SidebarUiChecks.CaptionReview(args.Contains("--loopback")); return; }
+if(args.Contains("--playback-caption-check")) { SidebarUiChecks.PlaybackCaptionReview(); return; }
+if(args.Contains("--streaming-asr-check")) { RunStreamingAsrChecks(); return; }
+if(args.Contains("--caption-samples")) { await CaptionSampleChecks.Run(); return; }
+if(args.Contains("--caption-accuracy")) { await CaptionSampleChecks.CheckAccuracy(); return; }
+if(args.Contains("--caption-ai-check")) { await CaptionSampleChecks.CheckTranslationRequest(); return; }
 if(args.Contains("--floating-preview")) { SidebarUiChecks.Preview(); return; }
 if(args.Contains("--check-update-live")) {using var updateService=new UpdateService();var latest=await updateService.Latest(CancellationToken.None);Console.WriteLine(latest==null?"No published release":$"Latest release: {latest.Version}; verified asset: {latest.FileName}");return;}
 if(args.Contains("--read-settings")) {var saved=Preferences.Load();Environment.Exit(saved.GetKey()=="test-placeholder-only" && saved.Model=="test" && saved.BaseUrl=="http://127.0.0.1:18766/v1"?0:1);return;}
@@ -130,9 +136,9 @@ if(args.Contains("--audio")) {
 if(args.Contains("--asr")) {
     var assetRoot=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"../../../../../assets"));
     var modelSource=Path.Combine(assetRoot,"ggml-small.bin"); Directory.CreateDirectory(Paths.Models); File.Copy(modelSource,Paths.Model,true);
-    using var transcriber=new Transcriber(); var watch=Stopwatch.StartNew(); var text=await transcriber.Run(new AudioPart {File=Path.Combine(assetRoot,"jfk.wav")},CancellationToken.None); watch.Stop();
+    using var transcriber=new Transcriber(); var watch=Stopwatch.StartNew(); var text=await transcriber.Run(new AudioPart {File=Path.Combine(assetRoot,"jfk.wav")},CancellationToken.None,language:"en"); watch.Stop();
     Check(text.Contains("country",StringComparison.OrdinalIgnoreCase),"官方测试语音经本地 Whisper small 真实转写"); Console.WriteLine($"ASR: {watch.Elapsed.TotalSeconds:F1}s: {text}");
-    var chinese=await transcriber.Run(new AudioPart {File=Path.Combine(assetRoot,"chinese-lesson.wav")},CancellationToken.None);
+    var chinese=await transcriber.Run(new AudioPart {File=Path.Combine(assetRoot,"chinese-lesson.wav")},CancellationToken.None,language:"zh");
     Check(chinese.Contains("网络") && chinese.Contains("语法"),"中文课程本地识别保留关键术语"); Console.WriteLine("Chinese ASR: "+chinese);
 }
 var sectionsPrefs=Preferences.Load();
@@ -178,7 +184,160 @@ Check(File.ReadAllText(modelTarget)=="existing-model"&&!File.Exists(modelTarget+
 using(var client=new HttpClient(new ModelResponseHandler(modelBytes)))using(var cancelled=new CancellationTokenSource()){cancelled.Cancel();try {await ModelDownloader.Download(client,new Uri("https://model.test/model"),modelTarget,modelHash,1024,modelProgress,cancelled.Token);throw new Exception("Cancellation ignored");}catch(OperationCanceledException){}}
 Check(File.ReadAllText(modelTarget)=="existing-model"&&!File.Exists(modelTarget+".download"),"取消下载保留已有模型并清理临时文件");
 await UpdateChecks.Run(testRoot,Check);
+RunStreamingAsrChecks();
 File.WriteAllText(Path.Combine(testRoot,"results.json"),JsonSerializer.Serialize(results,new JsonSerializerOptions {WriteIndented=true})); Console.WriteLine("Results: "+testRoot);
+
+static void RunStreamingAsrChecks()
+{
+    var root = Path.Combine(AppContext.BaseDirectory, "streaming-asr-test", Guid.NewGuid().ToString("N"));
+    Environment.SetEnvironmentVariable("LINGNOTE_DATA", root);
+    Paths.Init();
+    void Verify(bool condition, string name) { if (!condition) throw new Exception("FAIL: " + name); Console.WriteLine("PASS: " + name); }
+
+    var vad = new AdaptiveSpeechVad(startConfirmMs: 60, endSilenceMs: 200);
+    var silence = new float[AdaptiveSpeechVad.FrameSamples];
+    var tone = Enumerable.Range(0, AdaptiveSpeechVad.FrameSamples).Select(i => 0.15f * MathF.Sin(2 * MathF.PI * 440 * i / 16000f)).ToArray();
+    bool sawStart = false, sawEnd = false;
+    for (int i = 0; i < 6; i++) { var d = vad.ProcessFrame(tone); sawStart |= d.SpeechStarted; }
+    for (int i = 0; i < 15; i++) { var d = vad.ProcessFrame(silence); sawEnd |= d.SpeechEnded; }
+    Verify(sawStart && sawEnd, "自适应 VAD 正确检测语音起止端点");
+
+    var wav = Pcm16Converter.EncodeWav16kMono(tone);
+    Verify(wav.Length == 44 + tone.Length * 2 && Encoding.ASCII.GetString(wav, 0, 4) == "RIFF", "PCM16 WAV 编码头与长度正确");
+
+    var dgUri = DeepgramStreamingBackend.BuildUri("", "nova-3", "zh", ["TCP", "CSMA/CD"]);
+    Verify(dgUri.AbsoluteUri.Contains("model=nova-3") && dgUri.AbsoluteUri.Contains("language=zh-CN") && dgUri.AbsoluteUri.Contains("keyterm=TCP"), "Deepgram 流式 URI 包含语言与术语热词");
+    var dgInterim = DeepgramStreamingBackend.ParseMessage("""{"type":"Results","start":1.5,"is_final":false,"channel":{"alternatives":[{"transcript":"hello world"}]}}""", 0, "en");
+    var dgFinal = DeepgramStreamingBackend.ParseMessage("""{"type":"Results","start":2.0,"is_final":true,"channel":{"alternatives":[{"transcript":"測試字幕"}]}}""", 0, "zh");
+    Verify(dgInterim?.Draft?.Text == "hello world" && dgFinal?.Final.Single().Text == "测试字幕", "Deepgram 流式草稿/定稿解析及简中归一化正确");
+
+    var (_, dsInterim, _) = DashScopeStreamingBackend.ParseMessage("""{"header":{"event":"result-generated"},"payload":{"output":{"sentence":{"begin_time":1200,"text":"正在说","sentence_end":false}}}}""", 0, "zh");
+    var (_, dsFinal, _) = DashScopeStreamingBackend.ParseMessage("""{"header":{"event":"result-generated"},"payload":{"output":{"sentence":{"begin_time":1200,"text":"說完了","sentence_end":true}}}}""", 0, "zh");
+    Verify(dsInterim?.Draft?.Text == "正在说" && dsFinal?.Final.Single().Text == "说完了" && Math.Abs(dsFinal.Final.Single().Seconds - 1.2) < 0.01, "阿里云百炼流式草稿/定稿与毫秒时间戳解析正确");
+
+    var gummyPayload = DashScopeStreamingBackend.BuildRunTaskJson("t1", "gummy-realtime-v1", "auto", "zh", true);
+    Verify(gummyPayload.Contains("gummy-realtime-v1") && gummyPayload.Contains("translation_enabled") && gummyPayload.Contains("\"zh\""), "百炼 Gummy 二合一启动指令包含实时翻译参数");
+    var (_, gummyFinal, _) = DashScopeStreamingBackend.ParseMessage("""{"header":{"event":"result-generated"},"payload":{"output":{"transcription":{"begin_time":800,"text":"Hello world","sentence_end":true},"translations":[{"lang":"zh","text":"你好，世界","sentence_end":true}]}}}""", 0, "en", "zh");
+    Verify(gummyFinal?.Final.Single().Text == "Hello world" && gummyFinal.Final.Single().Translation == "你好，世界", "百炼 Gummy 二合一原生同步双语解析正确");
+    Verify(RecognitionLanguages.LiveSources[0].Code == "auto" && RecognitionLanguages.UsesCaptionAi("zh", "en"), "源语言首位支持自动检测且中译英可触发翻译");
+    Verify(MainWindow.IsOverlappingCaption("在本视频中，我将向你展示你可以在十个不同的BU上运行的最佳本地AI模型。", "在这个视频中，我要向你展示你能在十个不同预算下运行的最佳本地AI模型。我们将从一台旧电脑开始。") && !MainWindow.IsOverlappingCaption("今天讲物理层", "明天讲传输层"), "重叠/修订重复字幕自动合并去重逻辑正确");
+
+    Verify(OpenAiCompatibleStreamingBackend.ResolveEndpoint("http://127.0.0.1:8000/v1").AbsolutePath == "/v1/audio/transcriptions", "OpenAI 兼容自托管语音端点拼接正确");
+    Verify(OpenAiCompatibleStreamingBackend.BuildPrompt(["Qwen3-ASR", "WASAPI"], ["上一段话"]).Contains("Qwen3-ASR"), "OpenAI 兼容识别提示词包含术语表");
+
+    var p = new Preferences { AsrProvider = "dashscope", AsrModel = "paraformer-realtime-v2", CaptionGlossary = "TCP, CSMA/CD\n信道", GenerationMode = "meeting", CaptionTranslationMode = "local_nmt", CaptionTranslationBaseUrl = "http://127.0.0.1:8080/v1", CaptionTranslationModel = "qwen-mt-turbo" };
+    p.SetAsrKey("ds-secret-key");
+    p.SaveApi();
+    new Preferences().Save();
+    var reloaded = Preferences.Load();
+    Verify(reloaded.AsrProvider == "dashscope" && reloaded.GetAsrKey() == "ds-secret-key" && reloaded.GlossaryTerms().Length == 3 && reloaded.GenerationMode == "meeting" && reloaded.CaptionTranslationMode == "local_nmt" && reloaded.CaptionTranslationBaseUrl == "http://127.0.0.1:8080/v1" && reloaded.CaptionTranslationModel == "qwen-mt-turbo", "实时语音、本地翻译模式、加密 Key、术语表与会议纪要模式持久化");
+    Verify(NotePrompts.MeetingRules.Contains("## 行动项（To-Do）") && NotePrompts.MeetingSegment("周会", 1, 1, "转写", ["OKR"]).Contains("OKR"), "AI 会议纪要模板包含议题/结论/待办与术语表");
+    Verify(StreamingAsrRouter.IsReady(reloaded, out _), "已配置云端 API Key 时流式语音引擎状态就绪");
+
+    // Test 0-VRAM local translation model pair discovery + persistent stdio IPC
+    var pairSrc = Path.Combine(root, "import-src", "en-zh");
+    Directory.CreateDirectory(pairSrc);
+    File.WriteAllText(Path.Combine(pairSrc, "config.yml"), "models:\n  - model.intgemm.alphas.bin\n");
+    LocalTranslationModels.ImportPair(pairSrc);
+    Verify(LocalTranslationModels.FindPair("en", "zh") != null && LocalTranslationModels.FindPair("auto", "zh") != null, "本地 0 显存 Bergamot 翻译语对导入与自动匹配正确");
+    using (var mockLocal = new BergamotProcessTranslator("powershell.exe", ["-NoProfile", "-Command", "[Console]::InputEncoding=[Text.Encoding]::UTF8;[Console]::OutputEncoding=[Text.Encoding]::UTF8;while($null -ne ($l=[Console]::In.ReadLine())){[Console]::Out.WriteLine('測試譯文:'+$l)}"], "zh"))
+    {
+        var out1 = mockLocal.TranslateAsync("Hello", CancellationToken.None).GetAwaiter().GetResult();
+        var out2 = mockLocal.TranslateAsync("World", CancellationToken.None).GetAwaiter().GetResult();
+        Verify(out1 == "测试译文:Hello" && out2 == "测试译文:World", "本地 0 显存翻译常驻进程 IPC 复用与简中归一化正常");
+    }
+
+    // Test real in-process BergamotTranslatorSharp (0 VRAM, pure CPU) on installed en-zh and zh-en packs
+    var repoEnZh = Path.Combine(Paths.ProjectDirectory, "Data", "models", "local-translate", "en-zh");
+    var repoZhEn = Path.Combine(Paths.ProjectDirectory, "Data", "models", "local-translate", "zh-en");
+    if (Directory.Exists(repoEnZh) && File.Exists(Path.Combine(repoEnZh, "model.enzh.intgemm.alphas.bin")))
+    {
+        using var enZh = new NativeBergamotTranslator(Path.Combine(repoEnZh, "config.yml"), "zh");
+        var sw = Stopwatch.StartNew();
+        var zhOut = enZh.TranslateAsync("In this video, I will show you the best local AI models you can run on ten different budgets.", CancellationToken.None).GetAwaiter().GetResult();
+        sw.Stop();
+        Verify(!string.IsNullOrWhiteSpace(zhOut) && zhOut.Any(c => c >= 0x4E00 && c <= 0x9FFF), $"本地 0 显存 Bergamot 英→中实测成功（{sw.ElapsedMilliseconds}ms）：{zhOut}");
+    }
+    if (Directory.Exists(repoZhEn) && File.Exists(Path.Combine(repoZhEn, "model.zhen.intgemm.alphas.bin")))
+    {
+        using var zhEn = new NativeBergamotTranslator(Path.Combine(repoZhEn, "config.yml"), "en");
+        var sw = Stopwatch.StartNew();
+        var enOut = zhEn.TranslateAsync("计算机网络由若干节点和连接这些节点的链路组成。", CancellationToken.None).GetAwaiter().GetResult();
+        sw.Stop();
+        Verify(!string.IsNullOrWhiteSpace(enOut) && enOut.Contains("network", StringComparison.OrdinalIgnoreCase), $"本地 0 显存 Bergamot 中→英实测成功（{sw.ElapsedMilliseconds}ms）：{enOut}");
+    }
+    // Test real Sherpa-ONNX local streaming + Pass 2 SenseVoice + Silero VAD inference
+    var repoStreaming = Path.Combine(Paths.ProjectDirectory, "Data", "models", "sherpa-onnx", "streaming");
+    var repoSenseVoice = Path.Combine(Paths.ProjectDirectory, "Data", "models", "sherpa-onnx", "sense-voice");
+    var repoVad = Path.Combine(Paths.ProjectDirectory, "Data", "models", "sherpa-onnx", "vad", "silero_vad.onnx");
+    if (Directory.Exists(repoStreaming))
+    {
+        SherpaOnnxModels.ImportFolder(repoStreaming, isSenseVoice: false);
+        if (File.Exists(repoVad)) SherpaOnnxModels.ImportSileroVadFile(repoVad);
+        if (Directory.Exists(repoSenseVoice)) SherpaOnnxModels.ImportFolder(repoSenseVoice, isSenseVoice: true);
+        Verify(SherpaOnnxModels.StreamingAvailable && Transcriber.ModelAvailable, "Sherpa-ONNX 本地流式模型导入并就绪");
+        using var localAsr = new Transcriber();
+        var zhWav = Path.Combine(Paths.ProjectDirectory, "assets", "chinese-lesson.wav");
+        var zhText = localAsr.Run(new AudioPart { File = zhWav }, CancellationToken.None, language: "zh").GetAwaiter().GetResult();
+        Verify(!string.IsNullOrWhiteSpace(zhText) && zhText.Contains("网络"), "Sherpa-ONNX 本地识别真实中文课程音频成功：" + zhText);
+        if (SherpaOnnxModels.SenseVoiceAvailable && SherpaOnnxModels.SileroVadAvailable)
+        {
+            var enWav = Path.Combine(Paths.ProjectDirectory, "assets", "jfk.wav");
+            var enText = localAsr.Run(new AudioPart { File = enWav }, CancellationToken.None, language: "en").GetAwaiter().GetResult();
+            Verify(!string.IsNullOrWhiteSpace(enText) && enText.Contains("country", StringComparison.OrdinalIgnoreCase), "SenseVoice + Silero VAD 真实英语识别（带标点/大小写）成功：" + enText);
+        }
+    }
+    // Test SmoothCaptionRevealer relaxed speech-rate pacing, lossless full translation, and monotonic anti-rollback guard
+    Verify(SherpaTwoPassStreamingBackend.NormalizeAllCapsEnglish("IN THIS VIDEO I'LL SHOW YOU") == "In this video I'll show you", "流式 Pass 1 全大写英文自动归一化为自然大小写");
+    double fakeClock = 0.0;
+    var revealer = new SmoothCaptionRevealer(() => fakeClock);
+    Verify(revealer.SetTarget("正在聆听…", immediate: true) && revealer.Displayed == "正在聆听…" && !revealer.IsPending, "占位提示语立即显示不走打字机");
+
+    // Utterance 1 arrives: starts with first char, reveals calmly at ~375ms/char
+    revealer.SetTarget("在此视频中", utteranceId: 2.0);
+    Verify(revealer.Displayed == "在" && revealer.IsPending, "首句启动出首字且无空白帧");
+    fakeClock += 0.37;
+    revealer.Advance(0.37);
+    Verify(revealer.Displayed == "在此", $"按舒缓跟读语速 ~375ms/字平稳推进到第 2 字（实际：{revealer.Displayed}）");
+
+    // Context refines translation: preserves full accurate translation without garbled stitching or restarting from char 0
+    revealer.SetTarget("在这个视频里，我将向您展示", utteranceId: 2.0);
+    Verify(revealer.Displayed == "在这" && revealer.Target == "在这个视频里，我将向您展示", $"上下文修订译文时保持完整准确译文且不从头重打（实际：{revealer.Displayed} / {revealer.Target}）");
+
+    int steps = 0;
+    while (revealer.IsPending && steps++ < 50) { fakeClock += 0.30; revealer.Advance(0.30); }
+    Verify(revealer.Displayed == "在这个视频里，我将向您展示" && steps is >= 8 and <= 24, $"整句跟随舒缓语速匀速流淌完毕（共 {steps} 拍）");
+
+    // Utterance 2 arrives 0.4s after Utterance 1 finished: holds Utterance 1 for reading before switching!
+    fakeClock += 0.40;
+    revealer.SetTarget("计算机网络由若干节点组成。", utteranceId: 6.5);
+    Verify(revealer.Displayed == "在这个视频里，我将向您展示" && revealer.IsPending, "上一段刚吐完时新段先排队停留，不生硬抢切");
+    // Stale older utterance update arrives out-of-order: MUST be ignored (no rollback flash!)
+    Verify(!revealer.SetTarget("在这个视频里，我将向您展示", utteranceId: 2.0) && revealer.Displayed == "在这个视频里，我将向您展示", "过期旧句回调被单调锁拦截，绝不倒退闪回");
+    // Advance past the 1.25s hold window: now gracefully transitions to Utterance 2!
+    fakeClock += 0.90;
+    Verify(revealer.Advance(0.90) && revealer.SwitchedOnLastStep && revealer.Displayed == "计", "停留期满后从容切换到下一段并从首字开始生长");
+    while (revealer.IsPending) { fakeClock += 0.32; revealer.Advance(0.32); }
+    Verify(revealer.Displayed == "计算机网络由若干节点组成。", "句尾标点随末字自然连带落位不卡顿");
+
+    // Test Phase 1 Scene-Driven Studio: multi-scene templates, timestamp parser & prompt citations
+    Verify(SceneTemplates.All.Length == 5 && SceneTemplates.Get("lecture").Name == "学术讲座" && SceneTemplates.Get("interview").Name == "访谈沟通", "多场景整理模板包含网课/会议/讲座/访谈/自定义");
+    Verify(SceneTemplates.TryParseTimestamp("04:18", out var sec1) && sec1 == 258 && SceneTemplates.TryParseTimestamp("01:02:05", out var sec2) && sec2 == 3725, "时间锚点 [mm:ss] 与 [hh:mm:ss] 解析准确");
+    var (lecturePrompt, _) = SceneTemplates.ResolvePrompt("lecture", null);
+    var (customPrompt, _) = SceneTemplates.ResolvePrompt("custom", "请输出三点总结");
+    Verify(lecturePrompt.Contains("核心论点") && lecturePrompt.Contains("[04:18]") && customPrompt.Contains("请输出三点总结"), "讲座与自定义场景提示词包含结构与时间锚点规则");
+    var sampleCourse = new Course { Title = "融合测试", QuickNotes = "[02:10] 重点关注 TCP 拥塞控制", Screenshots = [new CourseScreenshot(130, @"C:\shots\tcp_cwnd.png")] };
+    string supplements = SceneTemplates.BuildUserSupplements(sampleCourse);
+    Verify(supplements.Contains("<用户随手记>") && supplements.Contains("TCP 拥塞控制") && supplements.Contains("[02:10] tcp_cwnd.png"), "随手记与录音截屏时间点正确融合进 AI 整理提示词");
+
+    // Test Phase 3: MindMap parser/Mermaid exporter & automatic Glossary discovery
+    string sampleMd = "## 模型量化\n- FP16 占 2 字节 [01:20]\n- INT4 本地常用\n## 术语与人名表\n| 术语 | 含义 |\n| --- | --- |\n| VRAM | 显存 |\n| Bergamot | 本地离线翻译引擎 |";
+    var mindTree = MindMapView.ParseMarkdown("本地大模型", sampleMd);
+    string mermaid = MindMapView.ToMermaid(mindTree);
+    Verify(mindTree.Children.Count == 2 && mermaid.Contains("mindmap") && mermaid.Contains("模型量化"), "思维导图解析 Markdown 层级并生成标准 Mermaid 导图源码");
+    var newTerms = GlossaryExtractor.DiscoverNewTerms(sampleMd, ["FP16"]);
+    Verify(newTerms.Contains("VRAM") && newTerms.Contains("Bergamot") && !newTerms.Contains("FP16"), "术语自动发现过滤已有术语并提取新专有名词");
+}
 
 
 sealed class RejectingProxy : IWebProxy

@@ -40,16 +40,27 @@ public sealed class Store
     {
         lock(gate) { using var c=Open(); using var q=c.CreateCommand(); q.CommandText="SELECT document FROM courses ORDER BY created DESC"; using var r=q.ExecuteReader(); var list=new List<Course>(); while(r.Read()) { var course=JsonSerializer.Deserialize<Course>(r.GetString(0)); if(course!=null) list.Add(course); } return list; }
     }
-    public void Delete(Course course)=>DeleteMany([course]);
-    public void DeleteMany(IEnumerable<Course> courses)
+    public void Delete(Course course)=>DeleteMany([course],requireAudioRemoval:true);
+    public void DeleteMany(IEnumerable<Course> courses)=>DeleteMany(courses,requireAudioRemoval:false);
+    private void DeleteMany(IEnumerable<Course> courses,bool requireAudioRemoval)
     {
         var targets=courses.DistinctBy(course=>course.Id).ToList();if(targets.Count==0)return;
         lock(gate) {
             using var c=Open();using var transaction=c.BeginTransaction();
             foreach(var course in targets){using var q=c.CreateCommand();q.Transaction=transaction;q.CommandText="INSERT OR IGNORE INTO deleted_courses VALUES($id); DELETE FROM courses WHERE id=$id";q.Parameters.AddWithValue("$id",course.Id);q.ExecuteNonQuery();}
+            // Leave a failed single deletion visible so the recording can be retried.
+            if(requireAudioRemoval) foreach(var course in targets) DeleteAudioFolder(course);
             transaction.Commit();
         }
+        if(requireAudioRemoval) return;
+        foreach(var course in targets) {try{DeleteAudioFolder(course);}catch(IOException){}catch(UnauthorizedAccessException){}}
+    }
+
+    private static void DeleteAudioFolder(Course course)
+    {
         var root=Path.GetFullPath(Path.Combine(Paths.Root,"recordings"))+Path.DirectorySeparatorChar;
-        foreach(var course in targets){var folder=Path.GetFullPath(course.Folder);if(folder.StartsWith(root,StringComparison.OrdinalIgnoreCase)&&Directory.Exists(folder)){try{Directory.Delete(folder,true);}catch(IOException){}catch(UnauthorizedAccessException){}}}
+        var folder=Path.GetFullPath(course.Folder);
+        if(!folder.StartsWith(root,StringComparison.OrdinalIgnoreCase)) throw new IOException("录音文件夹超出录音存储目录。");
+        if(Directory.Exists(folder)) Directory.Delete(folder,true);
     }
 }

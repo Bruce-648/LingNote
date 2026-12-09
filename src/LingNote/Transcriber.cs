@@ -1,46 +1,118 @@
 using System.IO;
-using System.Net.Http;
-using System.Security.Cryptography;
 using NAudio.Wave;
-using Whisper.net;
-using Whisper.net.Ggml;
+using NAudio.Wave.SampleProviders;
+using SherpaOnnx;
 
 namespace LingNote;
+
+/// <summary>
+/// Local offline transcriber powered by Sherpa-ONNX (SenseVoice-Small / Streaming Zipformer).
+/// Replaces Whisper small with isolated recording & caption gates.
+/// </summary>
 public sealed class Transcriber : IDisposable
 {
-    public const string SmallSha256="1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b";
-    private WhisperFactory? factory;
-    private readonly SemaphoreSlim inferenceGate=new(1,1);
-    public static string ModelFile => File.Exists(Paths.Model) ? Paths.Model : Path.Combine(AppContext.BaseDirectory,"models","ggml-small.bin");
-    public static bool ModelAvailable => File.Exists(ModelFile) && new FileInfo(ModelFile).Length>400_000_000;
-    public static async Task Download(IProgress<string> progress,CancellationToken ct)
+    private readonly SemaphoreSlim recordingGate = new(1, 1);
+    private readonly SemaphoreSlim captionGate = new(1, 1);
+    private OfflineRecognizer? offlineRecognizer;
+    private string offlineLanguage = "";
+    private OnlineRecognizer? fallbackOnlineRecognizer;
+
+    public static bool ModelAvailable => SherpaOnnxModels.AnyAvailable;
+
+    public async Task<string> Run(AudioPart part, CancellationToken ct, string context = "", string language = "auto")
     {
-        Directory.CreateDirectory(Paths.Models);
-        using var http=new HttpClient(new HttpClientHandler {UseProxy=false}) { Timeout=TimeSpan.FromHours(2) };
-        const string url="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin";
-        await ModelDownloader.Download(http,new Uri(url),Paths.Model,SmallSha256,400_000_000,progress,ct);
+        _ = context;
+        if (!ModelAvailable)
+            throw new InvalidOperationException("请先在「设置 → 语音与字幕」导入本地 Sherpa-ONNX 模型，或切换到云端流式识别。");
+        await recordingGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(() =>
+            {
+                ct.ThrowIfCancellationRequested();
+                using var reader = new AudioFileReader(part.File);
+                var samples = ReadSamples(reader, ct);
+                if (!HasSignal(samples)) return "";
+                return DecodeSamplesCore(samples, language, ct);
+            }, ct).ConfigureAwait(false);
+        }
+        finally { recordingGate.Release(); }
     }
-    public async Task<string> Run(AudioPart part,CancellationToken ct,string context="")
+
+    internal async Task<string> TranscribeClipAsync(float[] samples16k, string language, CancellationToken ct)
     {
-        if(!ModelAvailable) throw new InvalidOperationException("请先在设置中下载或导入本地转写模型。");
-        await inferenceGate.WaitAsync(ct);
-        try {return await Task.Run(async ()=> {
-            ct.ThrowIfCancellationRequested(); factory??=WhisperFactory.FromPath(ModelFile);
-            using var reader=new AudioFileReader(part.File);
-            using var pcm=new MemoryStream();
-            var samples=reader.ToSampleProvider();
-            if(samples.WaveFormat.Channels==2) samples=new NAudio.Wave.SampleProviders.StereoToMonoSampleProvider(samples);
-            if(samples.WaveFormat.SampleRate!=16000) samples=new NAudio.Wave.SampleProviders.WdlResamplingSampleProvider(samples,16000);
-            var buffer=new float[16000]; int n; float max=0;
-            var values=new List<float>(); while((n=samples.Read(buffer,0,buffer.Length))>0) { ct.ThrowIfCancellationRequested(); for(int i=0;i<n;i++) { max=Math.Max(max,Math.Abs(buffer[i])); values.Add(buffer[i]); } }
-            if(max<0.001f) return "";
-            var builder=factory.CreateBuilder().WithLanguage("auto").WithThreads(Math.Min(8,Math.Max(2,Environment.ProcessorCount/2)));
-            if(!string.IsNullOrWhiteSpace(context)) builder.WithPrompt(context.Length>300?context[^300..]:context);
-            using var processor=builder.Build();
-            var text=new List<string>();
-            await foreach(var segment in processor.ProcessAsync(values.ToArray(),ct)) { if(!string.IsNullOrWhiteSpace(segment.Text)) text.Add(segment.Text.Trim()); }
-            return string.Join(" ",text);
-        },ct);} finally {inferenceGate.Release();}
+        if (!ModelAvailable || samples16k.Length == 0 || !HasSignal(samples16k)) return "";
+        await captionGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(() => DecodeSamplesCore(samples16k, language, ct), ct).ConfigureAwait(false);
+        }
+        finally { captionGate.Release(); }
     }
-    public void Dispose()=>factory?.Dispose();
+
+    private string DecodeSamplesCore(float[] samples16k, string language, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var senseVoice = SherpaOnnxModels.FindSenseVoice();
+        if (senseVoice != null)
+        {
+            string mapped = SherpaOnnxModels.MapSenseVoiceLanguage(language);
+            if (offlineRecognizer == null || offlineLanguage != mapped)
+            {
+                offlineRecognizer?.Dispose();
+                offlineRecognizer = SherpaOnnxModels.CreateSenseVoiceRecognizer(senseVoice, mapped);
+                offlineLanguage = mapped;
+            }
+            using var stream = offlineRecognizer.CreateStream();
+            stream.AcceptWaveform(16000, samples16k);
+            offlineRecognizer.Decode(stream);
+            string text = (stream.Result.Text ?? "").Trim();
+            return language is "zh" or "yue" or "auto" ? ChineseCaptionText.Simplify(text) : text;
+        }
+
+        var streaming = SherpaOnnxModels.FindStreaming();
+        if (streaming == null) return "";
+        fallbackOnlineRecognizer ??= SherpaOnnxModels.CreateOnlineRecognizer(streaming, null, out _);
+        using var online = fallbackOnlineRecognizer.CreateStream();
+        online.AcceptWaveform(16000, samples16k);
+        online.AcceptWaveform(16000, new float[16000 / 2]); // 0.5s tail padding to flush decoder
+        online.InputFinished();
+        while (fallbackOnlineRecognizer.IsReady(online))
+        {
+            ct.ThrowIfCancellationRequested();
+            fallbackOnlineRecognizer.Decode(online);
+        }
+        string result = (fallbackOnlineRecognizer.GetResult(online).Text ?? "").Trim();
+        return language is "zh" or "yue" or "auto" ? ChineseCaptionText.Simplify(result) : result;
+    }
+
+    internal static bool HasSignal(ReadOnlySpan<float> samples, float threshold = 0.001f)
+    {
+        foreach (float sample in samples)
+            if (Math.Abs(sample) >= threshold) return true;
+        return false;
+    }
+
+    internal static float[] ReadSamples(IWaveProvider input, CancellationToken ct)
+    {
+        var samples = input.ToSampleProvider();
+        if (samples.WaveFormat.Channels == 2) samples = new StereoToMonoSampleProvider(samples);
+        if (samples.WaveFormat.Channels > 2) samples = new MultiplexingSampleProvider([samples], 1);
+        if (samples.WaveFormat.SampleRate != 16000) samples = new WdlResamplingSampleProvider(samples, 16000);
+        var buffer = new float[16000];
+        var values = new List<float>();
+        int count;
+        while ((count = samples.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            values.AddRange(buffer.AsSpan(0, count));
+        }
+        return values.ToArray();
+    }
+
+    public void Dispose()
+    {
+        offlineRecognizer?.Dispose();
+        fallbackOnlineRecognizer?.Dispose();
+    }
 }

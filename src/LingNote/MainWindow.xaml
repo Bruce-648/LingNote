@@ -25,15 +25,24 @@
 <Grid><Grid.RowDefinitions><RowDefinition Height="42"/><RowDefinition Height="*"/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition x:Name="SidebarColumn" Width="240"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border Grid.Row="1" x:Name="Sidebar" Background="{DynamicResource SidebarSurface}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0"><DockPanel Margin="18,24,14,20">
 <StackPanel DockPanel.Dock="Top"><StackPanel Orientation="Horizontal" Margin="8,0,0,22" Height="48"><Image RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True" Source="Assets/app-logo.png" Width="34" Height="34" Margin="0,0,8,0"/><Image RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True" Source="Assets/wordmark.png" Width="140" Height="32" Stretch="Uniform"/></StackPanel><Button Style="{StaticResource Primary}" Height="44" x:Name="NewButton" Content="＋ 新录音" Click="New_Click" HorizontalContentAlignment="Left"/></StackPanel>
-<Border x:Name="BulkBar" DockPanel.Dock="Bottom" Visibility="Collapsed" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="0,12,0,0" Margin="0,10,0,0"><StackPanel>
-<TextBlock x:Name="BulkSummary" FontSize="13" FontWeight="Medium" TextWrapping="Wrap" Margin="4,0,0,8"/>
-<WrapPanel>
-  <Button x:Name="BulkAll" Content="全选" Click="BulkAll_Click" FontSize="13" MinHeight="32" Padding="7,5" Margin="0,0,5,0" ToolTip="选择当前列表中的全部可操作录音，包含折叠项"/>
-  <Button x:Name="BulkExport" Content="导出笔记" Click="BulkExport_Click" FontSize="13" MinHeight="32" Padding="7,5" Margin="0,0,5,0"/>
-  <Button x:Name="BulkDelete" Content="删除" Click="BulkDelete_Click" FontSize="13" MinHeight="32" Padding="7,5" Margin="0,0,5,0" Background="#FEECEC" Foreground="#B42318"/>
-  <Button Content="取消" Click="BulkCancel_Click" FontSize="13" MinHeight="32" Padding="7,5" Margin="0"/>
-</WrapPanel>
-</StackPanel></Border>
+<Border x:Name="BulkBar" DockPanel.Dock="Bottom" Visibility="Collapsed" Background="White" BorderBrush="#DCE3EC" BorderThickness="1" CornerRadius="12" Padding="11,10" Margin="0,10,0,4">
+  <Border.Effect><DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.06" Color="#0F172A"/></Border.Effect>
+  <StackPanel>
+    <DockPanel Margin="0,0,0,9">
+      <Button DockPanel.Dock="Right" Content="×" Click="BulkCancel_Click" Width="24" Height="24" Padding="0" Margin="4,0,0,0" FontSize="14" Background="Transparent" Foreground="#667085" ToolTip="退出批量选择"/>
+      <Button x:Name="BulkAll" DockPanel.Dock="Right" Content="全选" Click="BulkAll_Click" Height="24" Padding="7,0" Margin="4,0,0,0" FontSize="12" Background="#F2F4F7" Foreground="#344054" ToolTip="选择当前列表中的全部可操作录音，包含折叠项"/>
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <Ellipse Width="7" Height="7" Fill="{DynamicResource Accent}" Margin="2,0,7,0" VerticalAlignment="Center"/>
+        <TextBlock x:Name="BulkSummary" FontSize="12.5" FontWeight="SemiBold" Foreground="#101828" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+      </StackPanel>
+    </DockPanel>
+    <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <Button x:Name="BulkExport" Grid.Column="0" Content="导出笔记" Click="BulkExport_Click" FontSize="12.5" Height="32" Padding="8,0" Margin="0" Background="{DynamicResource Supplement}" Foreground="{DynamicResource Accent}"/>
+      <Button x:Name="BulkDelete" Grid.Column="2" Content="删除" Click="BulkDelete_Click" FontSize="12.5" Height="32" Padding="8,0" Margin="0" Background="#FEECEC" Foreground="#B42318"/>
+    </Grid>
+  </StackPanel>
+</Border>
 <Button Height="44" x:Name="SettingsButton" DockPanel.Dock="Bottom" Content="设置" Click="Settings_Click" HorizontalContentAlignment="Left" Background="Transparent" Margin="0,4,0,0"/>
 <ScrollViewer x:Name="SidebarScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
 <ScrollViewer.Resources>
@@ -52,21 +61,116 @@
 </StackPanel></ScrollViewer></DockPanel></Border>
 <Grid x:Name="Workspace" Grid.Row="1" Grid.Column="1" Margin="28,20,24,16"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
 <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel Margin="0,0,20,0"><TextBox x:Name="TitleBox" Text="新录音" FontSize="28" FontWeight="SemiBold" BorderThickness="0" Padding="0,5" TextChanged="Title_TextChanged" LostFocus="Title_Changed"/><TextBlock x:Name="Meta" Text="系统声音" Foreground="{StaticResource TextSecondary}" FontSize="14" Margin="0,7,0,0"/></StackPanel><Button Grid.Column="1" x:Name="ScreenshotFolderButton" Content="截屏图库" Click="ScreenshotFolder_Click" ToolTip="打开当前主题的截屏保存文件夹" VerticalAlignment="Center" Height="38" Padding="16,8" Margin="0" Background="#F3F6FA" BorderBrush="#DCE3EC" BorderThickness="1" FontWeight="Medium"><Button.Template><ControlTemplate TargetType="Button"><Border x:Name="ButtonSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ButtonSurface" Property="Background" Value="#E8EEF7"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="ButtonSurface" Property="Background" Value="#DCE5F2"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Button.Template></Button></Grid>
-<Border x:Name="RecorderCard" Grid.Row="1" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="18,12" Margin="0,22,0,16"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+<Border x:Name="RecorderCard" Grid.Row="1" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="18,12" Margin="0,22,0,16"><StackPanel><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
 <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><Ellipse x:Name="RecordingDot" Width="15" Height="15" Fill="{StaticResource RecordingRed}" Margin="4,0,12,0"/><TextBlock x:Name="StatusLabel" Text="准备录音" VerticalAlignment="Center"/></StackPanel>
 <TextBlock x:Name="TimerLabel" Grid.Column="1" Text="00:00:00" FontSize="36" FontFamily="Consolas" VerticalAlignment="Center" Margin="30,0,26,0"/>
 <local:Waveform x:Name="LevelBar" Grid.Column="2" Height="48" Margin="4,0,24,0"/>
-<StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center"><Button x:Name="StartButton" Content="开始录音" Style="{StaticResource Primary}" Click="Start_Click" Height="46" Padding="22,10"/><Button x:Name="PauseButton" Click="Pause_Click" Visibility="Collapsed" Height="46" Padding="24,10"/><Button x:Name="StopButton" Content="结束并整理" Style="{StaticResource Primary}" Click="Stop_Click" Visibility="Collapsed" Height="46" Padding="22,10" ToolTip="结束并整理"/><Button x:Name="FloatButton" Click="Float_Click" Width="52" Height="46" Padding="12" ToolTip="悬浮控制"/></StackPanel></Grid></Border>
-<Grid x:Name="NoteTools" Grid.Row="2" Margin="0,0,0,12" Visibility="Collapsed"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel Orientation="Horizontal"><Button x:Name="NoteTab" Content="笔记" Click="NoteTab_Click" Padding="12,7"/><Button x:Name="TranscriptTab" Content="原始转写" Click="TranscriptTab_Click" Padding="12,7" Background="Transparent"/><CheckBox x:Name="EditToggle" Visibility="Collapsed" VerticalAlignment="Center" Margin="14,0,0,0" Checked="Edit_Changed" Unchecked="Edit_Changed"/></StackPanel><StackPanel Grid.Column="1" Orientation="Horizontal"><Button x:Name="PlaybackButton" Content="回放录音" Click="Playback_Click" Padding="14,8"/><Button x:Name="OpenEnhanceButton" Content="精编笔记" Click="Enhance_Click" Padding="12,7" Background="Transparent"/></StackPanel></Grid>
-<Border x:Name="NotesFrame" Grid.Row="3" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" MinWidth="200"/><ColumnDefinition Width="1"/><ColumnDefinition Width="*" MinWidth="200"/></Grid.ColumnDefinitions>
-<Grid x:Name="ClassroomPane"><Border><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-<Grid x:Name="ClassroomHeader" Margin="22,16,18,6"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock x:Name="ClassroomHeading" Text="课堂笔记" FontSize="24" FontWeight="Bold"/><TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="根据录音整理" Foreground="{StaticResource TextSecondary}" Margin="0,4,0,8"/><WrapPanel Grid.Column="1" x:Name="ClassroomActions" VerticalAlignment="Center">
-<Button x:Name="RegenerateButton" Style="{StaticResource NoteGenerationAction}" Content="重新整理笔记" Click="Generate_Click" Padding="8,6" Background="Transparent"/><Button x:Name="CopyButton" ToolTip="复制课堂笔记；转写页复制转写内容" Content="复制" Click="Copy_Click" Padding="8,6" Background="Transparent"/><Button x:Name="ExportButton" ToolTip="导出课堂笔记" Content="导出" Click="Export_Click" Padding="8,6"/></WrapPanel></Grid>
-<Grid Grid.Row="1">
+<StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center"><Button x:Name="StartButton" Content="开始录音" Style="{StaticResource Primary}" Click="Start_Click" Height="46" Padding="22,10"/><Button x:Name="PauseButton" Click="Pause_Click" Visibility="Collapsed" Height="46" Padding="24,10"/><Button x:Name="StopButton" Content="结束并整理" Style="{StaticResource Primary}" Click="Stop_Click" Visibility="Collapsed" Height="46" Padding="22,10" ToolTip="结束并整理"/><Button x:Name="FloatButton" Click="Float_Click" Width="52" Height="46" Padding="12" ToolTip="悬浮控制"/></StackPanel></Grid>
+<Border x:Name="CaptureOptions" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="0,9,0,0" Margin="0,8,0,0">
+ <StackPanel>
+  <DockPanel LastChildFill="False">
+    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+      <TextBlock Text="源语言" Margin="0,0,7,0" VerticalAlignment="Center"/>
+      <Button x:Name="LanguageButton" Click="Language_Click" Margin="0" MinWidth="92" MaxWidth="146" MinHeight="34" Padding="10,7">
+        <StackPanel Orientation="Horizontal">
+          <TextBlock x:Name="SourceLanguageText" MaxWidth="100" TextTrimming="CharacterEllipsis"/>
+          <Path Data="M0,0 L4,4 8,0" Stroke="{DynamicResource TextSecondary}" StrokeThickness="1.4" Margin="8,0,0,1" VerticalAlignment="Center"/>
+        </StackPanel>
+      </Button>
+      <Border x:Name="ActiveLanguageBadge" Visibility="Collapsed" Background="#F5F6F8" CornerRadius="8" MinWidth="92" MinHeight="34" Padding="10,6">
+        <TextBlock x:Name="ActiveLanguageText" MaxWidth="100" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <Path Data="M0,4 H11 M7,0 L11,4 7,8" Stroke="{DynamicResource TextSecondary}" StrokeThickness="1.3" Margin="10,0" VerticalAlignment="Center"/>
+      <TextBlock Text="目标语言" Margin="0,0,7,0" VerticalAlignment="Center"/>
+      <Button x:Name="TargetLanguageButton" Click="Language_Click" Margin="0" MinWidth="76" MaxWidth="146" MinHeight="34" Padding="10,7">
+        <StackPanel Orientation="Horizontal">
+          <TextBlock x:Name="TargetLanguageText" MaxWidth="100" TextTrimming="CharacterEllipsis"/>
+          <Path Data="M0,0 L4,4 8,0" Stroke="{DynamicResource TextSecondary}" StrokeThickness="1.4" Margin="8,0,0,1" VerticalAlignment="Center"/>
+        </StackPanel>
+      </Button>
+      <Border x:Name="ActiveTargetBadge" Visibility="Collapsed" Background="#F5F6F8" CornerRadius="8" MinWidth="76" MinHeight="34" Padding="10,6">
+        <TextBlock x:Name="ActiveTargetText" MaxWidth="100" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <Popup x:Name="LanguagePopup" PlacementTarget="{Binding ElementName=LanguageButton}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True" Opened="LanguagePopup_Opened" Closed="LanguagePopup_Closed">
+        <Border Width="270" Padding="8" Margin="0,6,0,8" Background="White" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="12" KeyboardNavigation.TabNavigation="Cycle" PreviewKeyDown="LanguagePopup_KeyDown">
+          <Border.Effect><DropShadowEffect BlurRadius="12" ShadowDepth="3" Opacity="0.10"/></Border.Effect>
+          <StackPanel>
+            <Grid>
+              <TextBox x:Name="LanguageSearch" AutomationProperties.Name="搜索语言" Style="{StaticResource SettingsInput}" Height="35" TextChanged="LanguageSearch_Changed"/>
+              <TextBlock x:Name="LanguageSearchHint" Text="搜索语言" IsHitTestVisible="False" Margin="11,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}"/>
+            </Grid>
+            <ListBox x:Name="LanguageResults" MaxHeight="237" Margin="0,6,0,0" BorderThickness="0" Padding="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled" PreviewMouseLeftButtonUp="LanguageResults_Click">
+              <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
+                <Setter Property="AutomationProperties.Name" Value="{Binding Language.Label}"/>
+                <Setter Property="Margin" Value="0,1,2,1"/>
+                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+                  <Border x:Name="LanguageRow" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="8" Padding="9,6">
+                    <Grid>
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="20"/></Grid.ColumnDefinitions>
+                      <TextBlock Text="{Binding Language.Label}" Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
+                      <TextBlock Grid.Column="1" Text="{Binding Detail}" Foreground="{DynamicResource TextSecondary}" FontSize="12" VerticalAlignment="Center" Margin="8,0,3,0"/>
+                      <Path x:Name="LanguageSelected" Grid.Column="2" Data="M2,7 L6,11 13,3" Stroke="{DynamicResource Accent}" StrokeThickness="1.6" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Hidden"/>
+                    </Grid>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="LanguageRow" Property="Background" Value="{DynamicResource Selection}"/></Trigger>
+                    <Trigger Property="IsSelected" Value="True"><Setter TargetName="LanguageRow" Property="Background" Value="{DynamicResource Supplement}"/></Trigger>
+                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="LanguageRow" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+                    <DataTrigger Binding="{Binding Current}" Value="True"><Setter TargetName="LanguageSelected" Property="Visibility" Value="Visible"/></DataTrigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate></Setter.Value></Setter>
+              </Style></ListBox.ItemContainerStyle>
+            </ListBox>
+            <TextBlock x:Name="LanguageEmpty" Text="没有匹配的语言" Visibility="Collapsed" Margin="7,11" Foreground="{DynamicResource TextSecondary}"/>
+          </StackPanel>
+        </Border>
+      </Popup>
+      <TextBlock x:Name="LanguageLocked" Text="录音前可更改" Visibility="Collapsed" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+      <ContentControl x:Name="LanguageHelpHost" VerticalAlignment="Top" Margin="2,-2,0,0"/>
+      <TextBlock Text="场景" Margin="14,0,7,0" VerticalAlignment="Center"/>
+      <ComboBox x:Name="PreRecordSceneSelector" Style="{StaticResource SettingsChoice}" Width="118" Height="34" VerticalAlignment="Center" SelectionChanged="PreRecordSceneSelector_SelectionChanged" ToolTip="选择本次录音默认使用的 AI 整理场景（录音前可更改）"/>
+    </StackPanel>
+    <CheckBox x:Name="DesktopCaptionsToggle" DockPanel.Dock="Right" Style="{StaticResource SettingsToggle}" AutomationProperties.Name="桌面字幕" Click="DesktopCaptionsToggle_Click" Margin="6,0,4,0"/>
+    <Label DockPanel.Dock="Right" Content="桌面字幕" Target="{Binding ElementName=DesktopCaptionsToggle}" Padding="0" VerticalAlignment="Center" Margin="14,0,0,0"/>
+    <CheckBox x:Name="LiveCaptionsToggle" DockPanel.Dock="Right" Style="{StaticResource SettingsToggle}" AutomationProperties.Name="实时字幕" Click="LiveCaptions_Click" Margin="6,0,4,0"/>
+    <Label DockPanel.Dock="Right" Content="实时字幕" Target="{Binding ElementName=LiveCaptionsToggle}" Padding="0" VerticalAlignment="Center"/>
+  </DockPanel>
+  <TextBlock x:Name="TargetLanguageHint" Visibility="Collapsed" Margin="0,6,0,0" FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+ </StackPanel>
+</Border></StackPanel></Border>
+<Grid x:Name="NoteTools" Grid.Row="2" Margin="0,0,0,12" Visibility="Collapsed"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel Orientation="Horizontal"><Button x:Name="NoteTab" Content="整理视图" Click="NoteTab_Click" Padding="12,7"/><Button x:Name="TranscriptTab" Content="原始转写" Click="TranscriptTab_Click" Padding="12,7" Background="Transparent"/><ComboBox x:Name="SceneSelector" Style="{StaticResource SettingsChoice}" Width="126" Height="32" Margin="10,0,0,0" VerticalAlignment="Center" SelectionChanged="SceneSelector_SelectionChanged" ToolTip="切换整理场景模板（同份录音支持保存多个场景视图）"/><Button x:Name="CustomTemplateButton" Content="编辑模板" Click="CustomTemplate_Click" Visibility="Collapsed" Padding="10,6" Margin="6,0,0,0" FontSize="12.5" Background="#F2F4F7"/><Button x:Name="QuickNotesButton" Click="QuickNotes_Click" Width="34" Height="34" Padding="0" Margin="8,0,0,0" Background="Transparent" ToolTip="随手记 · 记录重点或疑问，AI 整理时自动融合"/><Button x:Name="MindMapButton" Click="MindMapToggle_Click" Width="34" Height="34" Padding="0" Margin="4,0,0,0" Background="Transparent" ToolTip="思维导图 · 将当前整理内容可视化为结构导图"/><CheckBox x:Name="EditToggle" Visibility="Collapsed" VerticalAlignment="Center" Margin="14,0,0,0" Checked="Edit_Changed" Unchecked="Edit_Changed"/></StackPanel><StackPanel Grid.Column="1" Orientation="Horizontal"><Button x:Name="AskToggleButton" Click="AskToggle_Click" Width="34" Height="34" Padding="0" Margin="0,0,6,0" Background="Transparent" ToolTip="问这篇录音 · 针对内容向 AI 追问，回复可一键插入笔记"/><Button x:Name="PlaybackButton" Content="回放录音" Click="Playback_Click" Padding="14,8"/><Button x:Name="OpenEnhanceButton" Content="精编笔记" Click="Enhance_Click" Padding="12,7" Background="Transparent"/></StackPanel></Grid>
+<Grid x:Name="StudioRow" Grid.Row="3"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+<Border x:Name="NotesFrame" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" MinWidth="200"/><ColumnDefinition Width="1"/><ColumnDefinition Width="*" MinWidth="200"/></Grid.ColumnDefinitions>
+<Grid x:Name="ClassroomPane"><Border><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+<Grid x:Name="ClassroomHeader" Margin="22,16,18,6"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock x:Name="ClassroomHeading" Text="课堂笔记" FontSize="24" FontWeight="Bold"/><TextBlock x:Name="ClassroomSubtitle" Grid.Row="1" Grid.ColumnSpan="2" Text="根据录音整理" Foreground="{StaticResource TextSecondary}" Margin="0,4,0,8"/><WrapPanel Grid.Column="1" x:Name="ClassroomActions" VerticalAlignment="Center">
+<Border x:Name="TranscriptModeBar" Visibility="Collapsed" Background="#F2F4F7" CornerRadius="8" Padding="3" Margin="0,0,8,0"><StackPanel Orientation="Horizontal"><Button x:Name="TranscriptOrigBtn" Content="原文" Click="TranscriptMode_Click" Tag="orig" Padding="9,4" Margin="0" FontSize="12.5" Background="White"/><Button x:Name="TranscriptTransBtn" Content="译文" Click="TranscriptMode_Click" Tag="trans" Padding="9,4" Margin="2,0,0,0" FontSize="12.5" Background="Transparent"/><Button x:Name="TranscriptBilingualBtn" Content="双语" Click="TranscriptMode_Click" Tag="bilingual" Padding="9,4" Margin="2,0,0,0" FontSize="12.5" Background="Transparent"/></StackPanel></Border>
+<Button x:Name="RegenerateButton" Style="{StaticResource NoteGenerationAction}" Content="重新整理笔记" Click="Generate_Click" Padding="8,6" Background="Transparent"/><Button x:Name="CopyButton" ToolTip="复制当前内容" Content="复制" Click="Copy_Click" Padding="8,6" Background="Transparent"/><Button x:Name="ExportButton" ToolTip="导出当前整理内容" Content="导出" Click="Export_Click" Padding="8,6"/></WrapPanel></Grid>
+<Border x:Name="QuickNotesDrawer" Grid.Row="1" Visibility="Collapsed" Margin="20,2,20,8" Padding="12,10" CornerRadius="10" Background="#FAFBFC" BorderBrush="{StaticResource Line}" BorderThickness="1"><StackPanel><DockPanel Margin="0,0,0,6"><Button DockPanel.Dock="Right" Content="收起" Click="QuickNotes_Click" Padding="8,2" FontSize="12" Background="Transparent" Foreground="#667085"/><TextBlock x:Name="QuickNotesMeta" DockPanel.Dock="Right" FontSize="12" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBlock Text="随手记（AI 整理时会优先融合你的要点与疑问）" FontSize="12.5" FontWeight="Medium" Foreground="#344054" VerticalAlignment="Center"/></DockPanel><TextBox x:Name="QuickNotesBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="130" VerticalScrollBarVisibility="Auto" Padding="10,7" FontSize="13.5" Background="White" VerticalContentAlignment="Top" TextChanged="QuickNotesBox_Changed"/></StackPanel></Border>
+<Border x:Name="CitationBar" Grid.Row="2" Visibility="Collapsed" Margin="20,2,20,8" Padding="12,8" CornerRadius="10" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Button x:Name="CitationPlayPauseButton" Content="❚❚ 暂停" Click="CitationPlayPause_Click" Padding="10,4" Margin="0,0,10,0" FontSize="12" Background="White" Foreground="{DynamicResource Accent}"/><TextBlock x:Name="CitationTimeLabel" Grid.Column="1" Text="00:00" FontFamily="Consolas" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBlock x:Name="CitationExcerptText" Grid.Column="2" FontSize="12.5" Foreground="#344054" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxHeight="36" TextWrapping="Wrap"/><Button Grid.Column="3" Content="×" Click="CitationClose_Click" Padding="7,2" Margin="8,0,0,0" Background="Transparent" Foreground="#667085" ToolTip="关闭原声试听"/></Grid></Border>
+<Grid Grid.Row="3">
 <RichTextBox x:Name="Preview" FocusVisualStyle="{x:Null}" BorderThickness="0" Background="Transparent" VerticalScrollBarVisibility="Auto" Padding="20,8,20,18" AcceptsTab="True" TextChanged="Preview_Changed"/>
 <TextBox x:Name="Editor" Visibility="Collapsed" TextWrapping="Wrap" AcceptsReturn="True" AcceptsTab="True" VerticalScrollBarVisibility="Auto" Padding="22" BorderThickness="0" FontFamily="{StaticResource AppFont}" TextChanged="Editor_Changed"/>
+<Grid x:Name="MindMapHost" Visibility="Collapsed" Background="#FAFBFC">
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+  <DockPanel Margin="18,8,18,6" LastChildFill="False">
+    <TextBlock Text="结构思维导图" FontSize="13" FontWeight="SemiBold" Foreground="#344054" VerticalAlignment="Center"/>
+    <Button DockPanel.Dock="Right" Content="返回文档" Click="MindMapToggle_Click" Padding="10,4" FontSize="12" Background="White" Margin="6,0,0,0"/>
+    <Button DockPanel.Dock="Right" Content="导出 PNG" Click="MindMapExportPng_Click" Padding="10,4" FontSize="12" Background="{DynamicResource Supplement}" Foreground="{DynamicResource Accent}" Margin="6,0,0,0"/>
+    <Button DockPanel.Dock="Right" Content="复制 Mermaid" Click="MindMapCopyMermaid_Click" Padding="10,4" FontSize="12" Background="White" Margin="0"/>
+  </DockPanel>
+  <ScrollViewer x:Name="MindMapScroll" Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Padding="16"/>
+</Grid>
 <StackPanel x:Name="EmptyPanel" IsHitTestVisible="False" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="420" Margin="30"><Image Source="Assets/app-logo.png" Width="52" Height="52" Opacity="0.32" Margin="0,0,0,26"/><TextBlock x:Name="EmptyTitle" Text="准备好就开始" FontSize="24" FontWeight="Bold" Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Center"/><TextBlock x:Name="EmptySubtitle" Text="播放课程，点击上方开始录音" TextAlignment="Center" Foreground="#A3A3A3" Margin="0,12,0,0"/></StackPanel>
-</Grid><TextBlock x:Name="ClassroomSaved" Grid.Row="2" FontSize="13" Foreground="{StaticResource TextMuted}" Margin="26,6,20,12"/></Grid></Border>
+</Grid>
+<Border x:Name="GlossaryBar" Grid.Row="4" Visibility="Collapsed" Margin="20,4,20,6" Padding="12,8" CornerRadius="10" Background="#F8FAFC" BorderBrush="{StaticResource Line}" BorderThickness="1">
+  <DockPanel>
+    <Button DockPanel.Dock="Right" Content="×" Click="GlossaryDismiss_Click" Padding="6,2" Margin="6,0,0,0" Background="Transparent" Foreground="#667085" ToolTip="本次忽略"/>
+    <Button x:Name="GlossaryAddButton" DockPanel.Dock="Right" Content="全部加入术语表" Click="GlossaryAdd_Click" Padding="10,4" Margin="8,0,0,0" FontSize="12" Background="{DynamicResource Supplement}" Foreground="{DynamicResource Accent}"/>
+    <TextBlock x:Name="GlossaryBarText" FontSize="12.5" Foreground="#344054" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+  </DockPanel>
+</Border>
+<TextBlock x:Name="ClassroomSaved" Grid.Row="5" FontSize="13" Foreground="{StaticResource TextMuted}" Margin="26,6,20,12"/></Grid></Border>
 </Grid>
 <GridSplitter x:Name="NoteSplitter" Grid.Column="1" Width="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Cursor="SizeWE" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" ToolTip="拖动调整两栏宽度"><GridSplitter.Template><ControlTemplate TargetType="GridSplitter"><Grid Background="Transparent"><Border x:Name="Grip" Width="1" CornerRadius="1.5" Background="{StaticResource Line}" VerticalAlignment="Stretch"/></Grid><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="#9199A2"/></Trigger></ControlTemplate.Triggers></ControlTemplate></GridSplitter.Template></GridSplitter>
 <Border x:Name="EnhancedPane" Grid.Column="2"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -74,5 +178,68 @@
 <TextBox x:Name="EnhancedLive" Grid.Row="1" Visibility="Collapsed" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" BorderThickness="0" Padding="20,8,20,18"/>
 <RichTextBox x:Name="EnhancedPreview" Grid.Row="1" BorderThickness="0" Background="Transparent" VerticalScrollBarVisibility="Auto" Padding="20,8,20,18" TextChanged="Enhanced_Changed"/>
 <TextBlock x:Name="EnhancedSaved" Grid.Row="2" FontSize="13" Foreground="{StaticResource TextMuted}" Margin="26,6,20,12"/></Grid></Border></Grid></Border>
-<Grid Grid.Row="4" Margin="0,10,0,0" MinHeight="30"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><local:ProcessingIndicator x:Name="ProcessingHint" VerticalAlignment="Center"/><TextBlock x:Name="Hint" Foreground="#858585" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/><StackPanel Grid.Column="1" Orientation="Horizontal"><Button x:Name="CancelButton" Content="取消处理" Click="Cancel_Click" Visibility="Collapsed" Padding="12,7"/><Button x:Name="GenerateButton" Content="继续整理" Click="Generate_Click" Visibility="Collapsed" Padding="12,7"/></StackPanel></Grid>
+<Border x:Name="AskPane" Grid.Column="1" Width="336" Visibility="Collapsed" Margin="12,0,0,0" Background="#FAFBFC" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="14,12">
+  <Grid>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <DockPanel Margin="0,0,0,8">
+      <Button DockPanel.Dock="Right" Content="×" Click="AskToggle_Click" Padding="7,2" Background="Transparent" Foreground="#667085" ToolTip="收起追问面板"/>
+      <TextBlock Text="问这篇录音" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+    </DockPanel>
+    <WrapPanel Grid.Row="1" Margin="0,0,0,8">
+      <Button Content="提炼 3 个核心要点" Click="AskQuickPrompt_Click" Padding="8,4" Margin="0,0,6,4" FontSize="12" Background="White"/>
+      <Button Content="列出全部待办" Click="AskQuickPrompt_Click" Padding="8,4" Margin="0,0,6,4" FontSize="12" Background="White"/>
+      <Button Content="做个对比总结" Click="AskQuickPrompt_Click" Padding="8,4" Margin="0,0,0,4" FontSize="12" Background="White"/>
+    </WrapPanel>
+    <ScrollViewer x:Name="AskScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="0,2,2,6">
+      <StackPanel x:Name="AskMessages"/>
+    </ScrollViewer>
+    <Grid Grid.Row="3" Margin="0,8,0,0">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <TextBox x:Name="AskInput" Style="{StaticResource SettingsInput}" Height="Auto" MinHeight="38" MaxHeight="96" AcceptsReturn="True" TextWrapping="Wrap" Padding="10,7" FontSize="13.5" Background="White" PreviewKeyDown="AskInput_KeyDown"/>
+      <Button x:Name="AskSendButton" Grid.Column="1" Content="发送" Style="{StaticResource Primary}" Click="AskSend_Click" Padding="12,7" Margin="6,0,0,0" VerticalAlignment="Bottom"/>
+    </Grid>
+  </Grid>
+</Border>
+</Grid>
+<Border x:Name="CaptionPanel" Grid.Row="3" Visibility="Collapsed" Background="White" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="12" Padding="19,12">
+  <Grid>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="0,0,0,9">
+      <DockPanel LastChildFill="False">
+        <TextBlock Text="实时字幕" FontSize="21" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        <TextBlock x:Name="CaptionStatus" Foreground="{DynamicResource TextSecondary}" Margin="13,0,0,0" VerticalAlignment="Center" FontSize="13"/>
+        <Button x:Name="LiveQuickNoteButton" DockPanel.Dock="Right" Content="+ 随手记" Click="LiveQuickNote_Click" Padding="10,4" FontSize="12.5" Background="#F2F4F7" ToolTip="边听边记下关键词或疑问，录完整理时自动融合"/>
+      </DockPanel>
+    </Border>
+    <ScrollViewer x:Name="CaptionScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" ScrollChanged="CaptionScroll_Changed" Padding="0,8,6,0">
+      <StackPanel>
+        <ItemsControl x:Name="CaptionRows">
+          <ItemsControl.ItemTemplate><DataTemplate>
+            <Grid Margin="0,5,0,5">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="85"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <TextBlock Text="{Binding Timestamp}" FontFamily="Consolas" Foreground="{DynamicResource TextSecondary}" Margin="10,4,0,0"/>
+              <TextBlock Grid.Column="1" Text="{Binding Text}" TextWrapping="Wrap" FontSize="18" Margin="0,3,9,3"/>
+            </Grid>
+          </DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Border x:Name="CaptionDraft" Background="{DynamicResource Supplement}" CornerRadius="7" Margin="0,5,0,4" Padding="0,7" Visibility="Collapsed">
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="85"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <TextBlock x:Name="CaptionDraftTime" FontFamily="Consolas" Foreground="{DynamicResource TextSecondary}" Margin="10,2,0,0"/>
+            <TextBlock x:Name="CaptionDraftText" Grid.Column="1" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,9,0"/>
+          </Grid>
+        </Border>
+        <TextBlock x:Name="CaptionPlaceholder" TextWrapping="Wrap" Margin="10,10,10,0" Foreground="{DynamicResource TextSecondary}"/>
+      </StackPanel>
+    </ScrollViewer>
+    <Button x:Name="LatestCaptionButton" Grid.Row="1" Content="回到最新" Click="LatestCaption_Click" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Bottom" Padding="11,5"/>
+    <Border x:Name="LiveQuickNoteBar" Grid.Row="2" Visibility="Collapsed" Margin="0,10,0,0" Padding="10,8" CornerRadius="10" Background="#FAFBFC" BorderBrush="{StaticResource Line}" BorderThickness="1">
+      <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <TextBox x:Name="LiveQuickNoteInput" Style="{StaticResource SettingsInput}" Height="34" Padding="10,5" FontSize="13.5" Background="White" PreviewKeyDown="LiveQuickNoteInput_KeyDown"/>
+        <Button Grid.Column="1" Content="记一笔" Style="{StaticResource Primary}" Click="LiveQuickNoteAdd_Click" Padding="12,5" Margin="8,0,0,0"/>
+      </Grid>
+    </Border>
+  </Grid>
+</Border>
+<Grid Grid.Row="4" Margin="0,10,0,0" MinHeight="30"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><local:ProcessingIndicator x:Name="ProcessingHint" VerticalAlignment="Center"/><TextBlock x:Name="Hint" Foreground="#858585" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/><StackPanel Grid.Column="1" Orientation="Horizontal"><Button x:Name="DeleteProcessingButton" Content="删除录音" Click="DeleteProcessing_Click" Visibility="Collapsed" Padding="12,7" Foreground="#B42318" Background="#FFF3F1"/><Button x:Name="CancelButton" Content="取消处理" Click="Cancel_Click" Visibility="Collapsed" Padding="12,7"/><Button x:Name="GenerateButton" Content="继续整理" Click="Generate_Click" Visibility="Collapsed" Padding="12,7"/></StackPanel></Grid>
 </Grid><ContentControl HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" x:Name="SettingsHost" Grid.Row="1" Grid.ColumnSpan="2" Visibility="Collapsed"/><Border Grid.Row="0" Grid.ColumnSpan="2" Background="{DynamicResource SidebarSurface}"><DockPanel><StackPanel DockPanel.Dock="Right" Orientation="Horizontal" shell:WindowChrome.IsHitTestVisibleInChrome="True"><Button x:Name="MinimizeCaption" Click="MinimizeCaption_Click" Width="44" Height="38" Padding="12" Margin="0" Background="Transparent" ToolTip="最小化"/><Button x:Name="MaximizeCaption" Click="MaximizeCaption_Click" Width="44" Height="38" Padding="12" Margin="0" Background="Transparent" ToolTip="最大化或还原"/><Button x:Name="CloseCaption" Click="CloseCaption_Click" Width="44" Height="38" Padding="12" Margin="0" Background="Transparent" ToolTip="关闭"/></StackPanel><StackPanel HorizontalAlignment="Left" shell:WindowChrome.IsHitTestVisibleInChrome="True" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0"><Button x:Name="SidebarToggle" Width="30" Height="30" Click="SidebarToggle_Click" ToolTip="收起或展开侧栏" Padding="6" Margin="0,0,12,0" Background="#ECEEEF"/><Button Content="应用" Click="AppMenu_Click" Padding="10,6" Margin="0,0,4,0" Background="Transparent" Foreground="#666666" FontSize="14"/><Button Content="编辑" Click="EditMenu_Click" Padding="10,6" Margin="0" Background="Transparent" Foreground="#666666" FontSize="14"/></StackPanel></DockPanel></Border><Border x:Name="WindowOutline" Grid.RowSpan="2" Grid.ColumnSpan="2" BorderBrush="#C7C7C7" BorderThickness="1" CornerRadius="10" IsHitTestVisible="False"/></Grid></Window>

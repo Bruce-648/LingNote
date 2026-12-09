@@ -17,10 +17,23 @@ public sealed class UpdatePanel : StackPanel
     public bool IsDownloading {get;private set;}
     public UpdatePanel(Action<string,string> install)
     {
-        var heading=new DockPanel();DockPanel.SetDock(check,Dock.Right);check.Margin=new Thickness(0);check.Height=34;check.Padding=new Thickness(14,6,14,6);heading.Children.Add(check);var title=new StackPanel {Orientation=Orientation.Horizontal};title.Children.Add(SettingsIcons.Image("restore",21));title.Children.Add(new TextBlock {Text="应用更新",FontSize=17,FontWeight=FontWeights.SemiBold,Margin=new Thickness(10,0,0,0)});heading.Children.Add(title);Children.Add(heading);
-        Children.Add(new TextBlock {Text="当前版本 "+UpdateService.DisplayVersion,Foreground=Brushes.Gray,Margin=new Thickness(31,0,0,0),FontSize=13});
-        var options=UpdatePreferences.Load();var auto=new CheckBox {Content="启动时自动检查更新",IsChecked=options.AutoCheck,Margin=new Thickness(31,8,0,0)};Children.Add(auto);
-        auto.Checked+=(_,_)=>{options.AutoCheck=true;options.Save();};auto.Unchecked+=(_,_)=>{options.AutoCheck=false;options.Save();};
+        var options=UpdatePreferences.Load();
+        var topRow=new DockPanel {Margin=new Thickness(0,2,0,0)};
+        DockPanel.SetDock(check,Dock.Right);
+        check.Margin=new Thickness(12,0,0,0);
+        check.Height=34;
+        check.Padding=new Thickness(14,6,14,6);
+        check.VerticalAlignment=VerticalAlignment.Center;
+        topRow.Children.Add(check);
+
+        var leftInfo=new StackPanel {VerticalAlignment=VerticalAlignment.Center};
+        leftInfo.Children.Add(new TextBlock {Text="当前版本 "+UpdateService.DisplayVersion,Foreground=new SolidColorBrush(Color.FromRgb(102,112,133)),FontSize=13});
+        var auto=new CheckBox {Content="启动时自动检查更新",IsChecked=options.AutoCheck,Margin=new Thickness(0,10,0,0)};
+        auto.Checked+=(_,_)=>{options.AutoCheck=true;options.Save();};
+        auto.Unchecked+=(_,_)=>{options.AutoCheck=false;options.Save();};
+        leftInfo.Children.Add(auto);
+        topRow.Children.Add(leftInfo);
+        Children.Add(topRow);
         var statusStyle=new Style(typeof(TextBlock));var empty=new Trigger {Property=TextBlock.TextProperty,Value=""};empty.Setters.Add(new Setter(VisibilityProperty,Visibility.Collapsed));statusStyle.Triggers.Add(empty);status.Style=statusStyle;
         var buttons=new WrapPanel();buttons.Children.Add(action);buttons.Children.Add(cancel);Children.Add(buttons);Children.Add(status);Children.Add(notes);
         check.Click+=async(_,_)=>{

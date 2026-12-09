@@ -64,10 +64,15 @@ public sealed class ConfirmWindow : Window
 }
 public sealed class PlaybackWindow : Window
 {
-    public PlaybackWindow(Course course)
+    public PlaybackWindow(Course course,Action<AudioPart,Window>? play=null)
     {
         Title="录音片段";Width=400;Height=440;WindowStartupLocation=WindowStartupLocation.CenterOwner;var panel=new StackPanel {Margin=new Thickness(20)};
-        foreach(var part in course.Parts) {var button=new Button {Content=TimeSpan.FromSeconds(part.Offset).ToString("hh\\:mm\\:ss")+"  ·  "+part.Duration.ToString("F0")+" 秒"};button.Click+=(_,_)=>Process.Start(new ProcessStartInfo(part.File){UseShellExecute=true});panel.Children.Add(button);}
+        foreach(var part in course.Parts)
+        {
+            var button=new Button {Content=TimeSpan.FromSeconds(part.Offset).ToString("hh\\:mm\\:ss")+"  ·  "+part.Duration.ToString("F0")+" 秒"};
+            button.Click+=(_,_)=>{ if(play==null) Process.Start(new ProcessStartInfo(part.File){UseShellExecute=true}); else play(part,this); };
+            panel.Children.Add(button);
+        }
         Content=new ScrollViewer {Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
     }
 }
