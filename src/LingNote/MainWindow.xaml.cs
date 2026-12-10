@@ -100,7 +100,7 @@ public partial class MainWindow : Window
         SaveEditor();StopCitationPlayback(hideBar:true);draftSection=LibrarySections.SectionOf(prefs,course); SetActiveTopic(course.Topic);if(!course.IsRead){course.IsRead=true;store.Save(course);} selected=course; loadingTitle=true;TitleBox.Text=course.Title;loadingTitle=false;titleDirty=false;originalTitle=course.Title;
         var language=RecognitionLanguages.Get(course.RecognitionLanguage);
         var topic=string.IsNullOrWhiteSpace(course.Topic)?"未分区":course.Topic;
-        Meta.Text=$"{course.Created.ToLocalTime():M月d日} · "+(recording?.Id==course.Id?$"{topic} · 系统声音":
+        Meta.Text=$"{course.Created.ToLocalTime():M月d日} · "+(recording?.Id==course.Id?$"{topic} · {CurrentAudioSourceLabel()}":
             $"{TimeSpan.FromSeconds(course.Seconds):hh\\:mm\\:ss} · {topic}"+(language.Code=="auto"?"":$" · 检测语言 {language.Label}"));
         StatusLabel.Text=recording?.State??course.State; TimerLabel.Text=TimeSpan.FromSeconds(recording!=null?recorder.Elapsed:course.Seconds).ToString("hh\\:mm\\:ss"); Hint.Text=course.Error; transcriptView=false; EditToggle.IsChecked=false; Render(); GenerateButton.IsEnabled=!SelectedProcessing && recording?.Id!=course.Id; GenerateButton.Content=course.State=="已完成"?"重新整理":"继续整理";
     }
@@ -137,7 +137,7 @@ public partial class MainWindow : Window
             store.Save(course); recording=course; paused=false; PauseButton.Content=UiIcons.Label("pause","暂停");
             queue=Channel.CreateUnbounded<AudioPart>(new UnboundedChannelOptions {SingleReader=true});
             recordingCancellation=new(); worker=Consume(queue.Reader,course,recordingCancellation.Token);
-            recorder.Begin(course.Folder); StartCaptionRun(); RefreshHistory(); ShowCourse(course); History.IsEnabled=true; NewButton.IsEnabled=false; PauseButton.IsEnabled=StopButton.IsEnabled=true; GenerateButton.IsEnabled=false; UpdateControls(); StatusLabel.Text="录音中"; Hint.Text="录制默认播放设备的声音。可以最小化窗口，继续专心听课。";
+            recorder.Begin(course.Folder,inputMode:prefs.AudioInputMode,micDeviceId:prefs.AudioInputDeviceId); StartCaptionRun(); RefreshHistory(); ShowCourse(course); History.IsEnabled=true; NewButton.IsEnabled=false; PauseButton.IsEnabled=StopButton.IsEnabled=true; GenerateButton.IsEnabled=false; UpdateControls(); StatusLabel.Text="录音中"; Hint.Text=recorder.FallbackNotice??AudioInputModes.RecordingHint(recorder.ActiveInputMode);
         } catch(Exception ex) {ResetCaptions(); recording=null; queue?.Writer.TryComplete(); if(worker!=null) await worker; SetBusy(processingCourses.Count>0); ShowError(ex);}
     }
     private async Task Consume(ChannelReader<AudioPart> reader,Course course,CancellationToken ct)
@@ -153,7 +153,7 @@ public partial class MainWindow : Window
     {
         if(recording==null||stoppingRecording) return;
         try {
-            if(paused) recorder.Resume(); else recorder.Pause();
+            if(paused) { recorder.Resume(); if(recorder.FallbackNotice!=null) Hint.Text=recorder.FallbackNotice; } else recorder.Pause();
             paused=!paused;
             if(paused) {StopCaptionRun();PreserveCaptionDraft();RenderCaptionState();}
             else StartCaptionRun();
@@ -279,7 +279,8 @@ public partial class MainWindow : Window
 
         if(embeddedSettings!=null)return;SaveEditor();
         embeddedSettings=new SettingsView(prefs){Owner=this,ChangeDataDirectory=ChangeLibraryDirectory,
-            CaptionFontSizeChanged=size=>desktopCaptions?.SetCaptionFontSize(size)};
+            CaptionFontSizeChanged=size=>desktopCaptions?.SetCaptionFontSize(size),
+            AudioInputChanged=SyncAudioSourceSelector};
         var settings=embeddedSettings;settings.BackRequested+=()=>LeaveSettings();
         previousSidebarWidth=SidebarColumn.Width;previousSidebarVisibility=Sidebar.Visibility;Sidebar.Visibility=Visibility.Collapsed;SidebarColumn.Width=new GridLength(0);SidebarToggle.IsEnabled=false;
         settings.Closed+=(_,_)=>{if(settings.PendingInstaller is string installer&&settings.PendingInstallerHash is string hash)_=InstallUpdate(installer,hash);};
@@ -393,7 +394,7 @@ public partial class MainWindow : Window
                 if(recording!=null) ShowCourse(recording);
                 else
                 {
-                    TitleBox.Text="新录音";Meta.Text="系统声音";StatusLabel.Text="准备录音";
+                    TitleBox.Text="新录音";Meta.Text=DraftMetaText();StatusLabel.Text="准备录音";
                     TimerLabel.Text="00:00:00";LevelBar.Clear();Render();
                 }
             }

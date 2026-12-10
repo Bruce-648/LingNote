@@ -9,20 +9,23 @@ namespace LingNote;
 public sealed class SettingsView : UserControl
 {
     private readonly Preferences prefs;
-    private readonly TextBox address=new(),model=new(),chunk=new(),asrUrl=new(),asrModel=new(),translateUrl=new(),translateModel=new(),glossaryBox=new();
-    private readonly ComboBox thinking=new(),generationMode=new(),thinkingProtocol=new(),timeout=new(),asrProvider=new(),translateMode=new(),interpretOutput=new();
+    private readonly TextBox address=new(),model=new(),chunk=new(),asrUrl=new(),asrModel=new(),translateUrl=new(),translateModel=new(),glossaryBox=new(),hfMirrorBox=new(),ghMirrorBox=new();
+    private readonly ComboBox thinking=new(),generationMode=new(),thinkingProtocol=new(),timeout=new(),asrProvider=new(),translateMode=new(),interpretOutput=new(),audioInputMode=new(),audioInputDevice=new(),modelMirrorMode=new();
     private readonly PasswordBox key=new() {Padding=new Thickness(10)};
     private readonly PasswordBox asrKey=new() {Padding=new Thickness(10)};
+    private readonly PasswordBox translateKey=new() {Padding=new Thickness(10)};
     private readonly CheckBox stream=new() {Margin=new Thickness(0)};
     private readonly CheckBox autoOrganize=new();
     private readonly CheckBox bilingual=new();
     private readonly TextBlock status=new() {FontSize=14,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,0)};
     private IReadOnlyList<(string Id,string Name)> outDevices=[];
+    private IReadOnlyList<(string Id,string Name)> inDevices=[("","默认麦克风")];
     public bool CanDetach {get;private set;}
     public string? PendingInstaller {get;private set;}
     public string? PendingInstallerHash {get;private set;}
     public Action<string>? ChangeDataDirectory {get;set;}
     internal Action<int>? CaptionFontSizeChanged {get;set;}
+    internal Action? AudioInputChanged {get;set;}
 
     public SettingsView(Preferences preferences)
     {
@@ -76,8 +79,10 @@ public sealed class SettingsView : UserControl
 
         var buttons=new StackPanel {Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,14,0,0)};
         var save=new Button {Content="保存",Style=(Style)FindResource("Primary"),Width=112,Height=34,Margin=new Thickness(0,0,12,0)};
-        var test=new Button {Content="测试连接",Width=112,Height=34,Margin=new Thickness(0)};
-        buttons.Children.Add(save);buttons.Children.Add(test);
+        var test=new Button {Content="测试连接",Width=112,Height=34,Margin=new Thickness(0,0,12,0)};
+        var apiGuide=new Button {Content="云端配置指南",Height=34,Padding=new Thickness(14,6,14,6),Margin=new Thickness(0),Background=new SolidColorBrush(Color.FromRgb(239,246,255)),Foreground=(Brush)FindResource("Accent"),ToolTip="查看阿里云百炼、DeepSeek、Gemini、Deepgram 等云端模型配置方法"};
+        apiGuide.Click+=(_,_)=>CloudConfigGuideWindow.Open(Owner??Window.GetWindow(this));
+        buttons.Children.Add(save);buttons.Children.Add(test);buttons.Children.Add(apiGuide);
         status.Style=progressStyle;
 
         stream.IsChecked=prefs.Stream;
@@ -95,8 +100,14 @@ public sealed class SettingsView : UserControl
         thinking.SelectionChanged+=(_,_)=>{if(!rebuilding)dirty=true;};
         thinkingProtocol.SelectionChanged+=(_,_)=>dirty=true;
         generationMode.SelectionChanged+=(_,_)=>dirty=true;
-        save.Click+=(_,_)=> { try {Save(); dirty=false; status.Text="已保存，下次打开会自动读取。";} catch(Exception ex) {status.Text=ex.Message;} };
-        test.Click+=async(_,_)=> { try {Save(); dirty=false; test.IsEnabled=false; status.Text="正在测试连接…"; var text=await new NoteService().Request(prefs,"只回复：连接成功。","测试",null,CancellationToken.None); status.Text="连接成功："+text[..Math.Min(100,text.Length)];} catch(Exception ex) {status.Text=ex.Message;} finally {test.IsEnabled=true;} };
+        var saveTimer=new System.Windows.Threading.DispatcherTimer {Interval=TimeSpan.FromSeconds(3.5)};
+        saveTimer.Tick+=(_,_)=>{saveTimer.Stop();status.Text="";};
+        void FlashStatus(string msg,bool autoHide=true){saveTimer.Stop();status.Text=msg;if(autoHide&&!string.IsNullOrEmpty(msg))saveTimer.Start();}
+        Action? refreshAiBalance=null;
+        Action? refreshAsrBalance=null;
+        Action? refreshTransBalance=null;
+        save.Click+=(_,_)=> { try {Save(); dirty=false; FlashStatus("已保存，下次打开会自动读取。"); refreshAiBalance?.Invoke(); refreshTransBalance?.Invoke();} catch(Exception ex) {FlashStatus(ex.Message,autoHide:false);} };
+        test.Click+=async(_,_)=> { try {Save(); dirty=false; test.IsEnabled=false; FlashStatus("正在测试连接…",autoHide:false); var text=await new NoteService().Request(prefs,"只回复：连接成功。","测试",null,CancellationToken.None); FlashStatus("连接成功："+text[..Math.Min(100,text.Length)]); refreshAiBalance?.Invoke();} catch(Exception ex) {FlashStatus(ex.Message,autoHide:false);} finally {test.IsEnabled=true;} };
 
         var updates=new UpdatePanel((file,hash)=>{Save();dirty=false;PendingInstaller=file;PendingInstallerHash=hash;Close();});
         var shell=new Grid();shell.SetResourceReference(Panel.BackgroundProperty,"Surface");
@@ -136,12 +147,15 @@ public sealed class SettingsView : UserControl
         reveal.TextChanged+=(_,_)=>{if(showing)key.Password=reveal.Text;};
         keyRow.Children.Add(eye);
         var api=new StackPanel();
+        var aiBalance=CreateBalanceStrip("AI 整理余额",ct=>CloudBalanceService.QueryAiBalanceAsync(BuildDraftPreferences(),ct));
+        refreshAiBalance=aiBalance.Refresh;
         api.Children.Add(FormRow("接口地址",address));
         var modelChoice=new ComboBox {Style=(Style)FindResource("SettingsEditableChoice"),IsEditable=true,Height=34,Padding=new Thickness(10,4,10,4),Background=Brushes.White,BorderBrush=(Brush)FindResource("Line")};
         modelChoice.Items.Add(prefs.Model);
         modelChoice.SetBinding(ComboBox.TextProperty,new System.Windows.Data.Binding("Text") {Source=model,Mode=System.Windows.Data.BindingMode.TwoWay,UpdateSourceTrigger=System.Windows.Data.UpdateSourceTrigger.PropertyChanged});
         api.Children.Add(FormRow("模型",modelChoice));
         api.Children.Add(FormRow("API Key",keyRow));
+        api.Children.Add(aiBalance.Container);
         api.Children.Add(buttons);
         api.Children.Add(status);
         var apiCard=Card("接口配置","link",api);
@@ -163,7 +177,64 @@ public sealed class SettingsView : UserControl
         autoOrganize.Click+=(_,_)=>{prefs.AutoOrganizeAfterRecording=autoOrganize.IsChecked==true;prefs.Save();};
         generationMode.Style=thinking.Style=(Style)FindResource("SettingsChoice");
         generationMode.Width=240;thinking.Width=110;
+        audioInputMode.Style=audioInputDevice.Style=(Style)FindResource("SettingsChoice");
+        audioInputMode.Width=220;audioInputDevice.Width=240;
+        foreach(var mode in AudioInputModes.All) audioInputMode.Items.Add(mode.Label);
+        int selectedInputMode=Array.FindIndex(AudioInputModes.All,m=>m.Id==AudioInputModes.Normalize(prefs.AudioInputMode));
+        audioInputMode.SelectedIndex=selectedInputMode<0?0:selectedInputMode;
+        audioInputDevice.Items.Add("默认麦克风");
+        audioInputDevice.SelectedIndex=0;
+        bool loadingInputDevices=false;
+        void RefreshMicDeviceEnabled()=>audioInputDevice.IsEnabled=AudioInputModes.All[Math.Clamp(audioInputMode.SelectedIndex,0,AudioInputModes.All.Length-1)].Id!=AudioInputModes.System;
+        RefreshMicDeviceEnabled();
+        audioInputMode.SelectionChanged+=(_,_)=>{
+            int idx=audioInputMode.SelectedIndex;
+            if(idx<0||idx>=AudioInputModes.All.Length) return;
+            prefs.AudioInputMode=AudioInputModes.All[idx].Id;
+            prefs.Save();
+            RefreshMicDeviceEnabled();
+            AudioInputChanged?.Invoke();
+        };
+        audioInputDevice.SelectionChanged+=(_,_)=>{
+            if(loadingInputDevices) return;
+            int idx=audioInputDevice.SelectedIndex;
+            if(idx<0||idx>=inDevices.Count) return;
+            prefs.AudioInputDeviceId=inDevices[idx].Id;
+            prefs.Save();
+            AudioInputChanged?.Invoke();
+        };
+        var micTestBtn=new Button {Content="试音 5 秒（录音并回放）",Height=34,Padding=new Thickness(14,6,14,6),Margin=new Thickness(0),Background=new SolidColorBrush(Color.FromRgb(239,246,255)),Foreground=(Brush)FindResource("Accent")};
+        var micTestStatus=new TextBlock {FontSize=12.5,Foreground=(Brush)FindResource("TextSecondary"),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,4,0,8),Style=progressStyle};
+        CancellationTokenSource? micTestCts=null;
+        micTestBtn.Click+=async(_,_)=>{
+            if(micTestCts!=null)
+            {
+                micTestCts.Cancel();
+                return;
+            }
+            micTestCts=new CancellationTokenSource();
+            micTestBtn.Content="停止试音";
+            try
+            {
+                string summary=await AudioRecorder.RunMicSelfTestAsync(prefs.AudioInputDeviceId,
+                    msg=>Dispatcher.BeginInvoke(()=>micTestStatus.Text=msg),micTestCts.Token);
+                micTestStatus.Text=summary;
+            }
+            catch(OperationCanceledException) { micTestStatus.Text="已停止试音。"; }
+            catch(Exception ex) { micTestStatus.Text="试音失败："+ex.Message; }
+            finally
+            {
+                micTestCts?.Dispose();
+                micTestCts=null;
+                micTestBtn.Content="试音 5 秒（录音并回放）";
+            }
+        };
+        Closing+=(_,_)=>micTestCts?.Cancel();
         var general=new StackPanel();
+        general.Children.Add(SettingRow("录音音源","选择录音与实时字幕采集的声音来源：\n• 系统 + 麦克风：同时录制电脑播放声与外部麦克风（适合网课讨论、会议发言、混合场景）\n• 仅系统声音：只录制电脑内部播放的声音\n• 仅麦克风：只录制外部麦克风声音（适合线下课堂、面对面交流）",audioInputMode));
+        general.Children.Add(SettingRow("麦克风设备","选择外部麦克风输入设备；默认跟随 Windows 系统默认麦克风。",audioInputDevice));
+        general.Children.Add(SettingRow("麦克风试音与自检","录制 5 秒麦克风人声并自动回放，快速检查音量、底噪与收音清晰度。",micTestBtn));
+        general.Children.Add(micTestStatus);
         general.Children.Add(SettingRow("录完音后自动 AI 整理","开启后，结束录音将自动调用 AI 整理笔记；关闭则只保存录音与原始转写，需要时再手动整理。",autoOrganize));
         general.Children.Add(SettingRow("笔记模式","选择新录音的笔记或会议纪要生成方式。",generationMode));
         general.Children.Add(SettingRow("思考模式","设置 AI 整理时的思考强度。",thinking));
@@ -201,38 +272,63 @@ public sealed class SettingsView : UserControl
         translateMode.SelectedIndex=prefs.CaptionTranslationMode switch {"local_nmt"=>1,"cloud_llm"=>2,_=>0};
         try{asrKey.Password=prefs.GetAsrKey();}catch{}
         asrKey.FontSize=14;asrKey.Height=34;asrKey.Padding=new Thickness(12,5,12,5);
+        try{translateKey.Password=prefs.GetCaptionTranslationKey();}catch{}
+        translateKey.FontSize=14;translateKey.Height=34;translateKey.Padding=new Thickness(12,5,12,5);
 
         var asrUrlRow=FormRow("识别接口地址",asrUrl,"云端或自托管流式语音识别服务地址。");
         var asrModelRow=FormRow("识别模型",asrModel,"例如 paraformer-realtime-v2、nova-3 或 whisper-1。");
         var asrKeyRow=FormRow("识别 API Key",asrKey,"留空时，百炼或 OpenAI 会自动尝试复用「AI 连接」里的密钥。");
         var translateUrlRow=FormRow("翻译接口地址",translateUrl,"可选：留空则复用「AI 连接」地址；也可填写独立翻译或本地兼容地址。");
         var translateModelRow=FormRow("翻译模型",translateModel,"可选：留空则复用主模型；推荐填写极速小模型（如 qwen-turbo、gemini-2.5-flash-lite），避免拖慢字幕速度。");
+        var translateKeyRow=FormRow("翻译 API Key",translateKey,"独立翻译接口的密钥；留空时自动复用「AI 连接」或同平台的「识别 API Key」。");
+
+        var asrBalance=CreateBalanceStrip("语音识别余额",ct=>CloudBalanceService.QueryAsrBalanceAsync(BuildDraftPreferences(),ct));
+        var transBalance=CreateBalanceStrip("字幕翻译余额",ct=>CloudBalanceService.QueryTranslationBalanceAsync(BuildDraftPreferences(),ct));
+        refreshAsrBalance=asrBalance.Refresh;
+        refreshTransBalance=transBalance.Refresh;
 
         void RefreshAsrFields()
         {
             var chosen=StreamingAsrRouter.Providers[Math.Clamp(asrProvider.SelectedIndex,0,StreamingAsrRouter.Providers.Length-1)];
             bool cloud=chosen.Id!="sherpa_twopass";
-            asrUrlRow.Visibility=asrModelRow.Visibility=asrKeyRow.Visibility=cloud?Visibility.Visible:Visibility.Collapsed;
+            asrUrlRow.Visibility=asrModelRow.Visibility=asrKeyRow.Visibility=asrBalance.Container.Visibility=cloud?Visibility.Visible:Visibility.Collapsed;
             bool showCloudTranslate=translateMode.SelectedIndex!=1;
-            translateUrlRow.Visibility=translateModelRow.Visibility=showCloudTranslate?Visibility.Visible:Visibility.Collapsed;
+            translateUrlRow.Visibility=translateModelRow.Visibility=translateKeyRow.Visibility=transBalance.Container.Visibility=showCloudTranslate?Visibility.Visible:Visibility.Collapsed;
         }
         RefreshAsrFields();
-        translateMode.SelectionChanged+=(_,_)=>{dirty=true;RefreshAsrFields();};
+        translateMode.SelectionChanged+=(_,_)=>{dirty=true;RefreshAsrFields();if(translateMode.SelectedIndex!=1)refreshTransBalance?.Invoke();};
         asrProvider.SelectionChanged+=(_,_)=>{
             dirty=true;
             var chosen=StreamingAsrRouter.Providers[Math.Clamp(asrProvider.SelectedIndex,0,StreamingAsrRouter.Providers.Length-1)];
             if(chosen.Id!="sherpa_twopass")
             {
-                if(string.IsNullOrWhiteSpace(asrModel.Text)||StreamingAsrRouter.Providers.Any(p=>p.DefaultModel==asrModel.Text))
+                string m=asrModel.Text.Trim();
+                bool wrongModel=string.IsNullOrWhiteSpace(m)
+                    ||StreamingAsrRouter.Providers.Any(p=>p.DefaultModel==m)
+                    ||m.StartsWith("ggml-",StringComparison.OrdinalIgnoreCase)
+                    ||m.StartsWith("zipformer",StringComparison.OrdinalIgnoreCase)
+                    ||(chosen.Id=="dashscope"&&(m.StartsWith("nova-",StringComparison.OrdinalIgnoreCase)||m.StartsWith("whisper",StringComparison.OrdinalIgnoreCase)))
+                    ||(chosen.Id=="deepgram"&&(m.StartsWith("paraformer",StringComparison.OrdinalIgnoreCase)||m.StartsWith("gummy",StringComparison.OrdinalIgnoreCase)||m.StartsWith("whisper",StringComparison.OrdinalIgnoreCase)))
+                    ||(chosen.Id=="openai_http"&&(m.StartsWith("paraformer",StringComparison.OrdinalIgnoreCase)||m.StartsWith("gummy",StringComparison.OrdinalIgnoreCase)||m.StartsWith("nova-",StringComparison.OrdinalIgnoreCase)));
+                if(wrongModel)
                     asrModel.Text=chosen.DefaultModel;
-                if(string.IsNullOrWhiteSpace(asrUrl.Text)||StreamingAsrRouter.Providers.Any(p=>p.DefaultUrl==asrUrl.Text))
+
+                string u=asrUrl.Text.Trim();
+                bool expectsWs=chosen.Id is "dashscope" or "deepgram";
+                bool wrongUrl=string.IsNullOrWhiteSpace(u)
+                    ||StreamingAsrRouter.Providers.Any(p=>p.DefaultUrl==u)
+                    ||(expectsWs&&!u.StartsWith("ws://",StringComparison.OrdinalIgnoreCase)&&!u.StartsWith("wss://",StringComparison.OrdinalIgnoreCase))
+                    ||(!expectsWs&&(u.StartsWith("ws://",StringComparison.OrdinalIgnoreCase)||u.StartsWith("wss://",StringComparison.OrdinalIgnoreCase)));
+                if(wrongUrl)
                     asrUrl.Text=chosen.DefaultUrl;
             }
             RefreshAsrFields();
+            if(chosen.Id!="sherpa_twopass") refreshAsrBalance?.Invoke();
         };
         asrUrl.TextChanged+=(_,_)=>dirty=true;asrModel.TextChanged+=(_,_)=>dirty=true;
         translateUrl.TextChanged+=(_,_)=>dirty=true;translateModel.TextChanged+=(_,_)=>dirty=true;
         asrKey.PasswordChanged+=(_,_)=>dirty=true;
+        translateKey.PasswordChanged+=(_,_)=>dirty=true;
 
         glossaryBox.Style=(Style)FindResource("SettingsInput");glossaryBox.FontSize=13;glossaryBox.MinHeight=60;glossaryBox.AcceptsReturn=true;glossaryBox.TextWrapping=TextWrapping.Wrap;glossaryBox.Padding=new Thickness(10,6,10,6);
         glossaryBox.Text=prefs.CaptionGlossary;glossaryBox.TextChanged+=(_,_)=>dirty=true;
@@ -247,36 +343,127 @@ public sealed class SettingsView : UserControl
             if(idx>=0&&idx<outDevices.Count){prefs.InterpretOutputDevice=outDevices[idx].Id;dirty=true;}
         };
 
-        var asrSave=new Button {Content="保存语音设置",Style=(Style)FindResource("Primary"),HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,12,0,0)};
-        var asrSaveStatus=new TextBlock {FontSize=13,Foreground=(Brush)FindResource("TextSecondary"),Margin=new Thickness(0,6,0,0),Style=progressStyle};
-        asrSave.Click+=(_,_)=>{try{Save();dirty=false;asrSaveStatus.Text="语音与字幕配置已保存。";}catch(Exception ex){asrSaveStatus.Text=ex.Message;}};
+        // 卡片 3A：实时语音识别（独立配置、独立 Key、独立测试）
+        var asrActions=new StackPanel {Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,12,0,0)};
+        var asrGuide=new Button {Content="云端配置指南",Margin=new Thickness(0,0,10,0),Background=new SolidColorBrush(Color.FromRgb(239,246,255)),Foreground=(Brush)FindResource("Accent"),ToolTip="查看阿里云百炼、Deepgram、DeepSeek、Gemini 等云端模型详细配置教程"};
+        asrGuide.Click+=(_,_)=>CloudConfigGuideWindow.Open(Owner??Window.GetWindow(this));
+        var asrTest=new Button {Content="测试识别连接",Margin=new Thickness(0,0,10,0),ToolTip="仅测试当前语音识别引擎的连接与密钥"};
+        var asrSave=new Button {Content="保存识别设置",Style=(Style)FindResource("Primary"),Margin=new Thickness(0)};
+        asrActions.Children.Add(asrGuide);
+        asrActions.Children.Add(asrTest);
+        asrActions.Children.Add(asrSave);
+        var asrSaveStatus=new TextBlock {FontSize=13,Foreground=(Brush)FindResource("TextSecondary"),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,6,0,0),Style=progressStyle};
+        var asrStatusTimer=new System.Windows.Threading.DispatcherTimer {Interval=TimeSpan.FromSeconds(3.5)};
+        asrStatusTimer.Tick+=(_,_)=>{asrStatusTimer.Stop();asrSaveStatus.Text="";};
+        void FlashAsrStatus(string msg,int seconds=4){asrStatusTimer.Stop();asrSaveStatus.Text=msg;if(seconds>0&&!string.IsNullOrEmpty(msg)){asrStatusTimer.Interval=TimeSpan.FromSeconds(seconds);asrStatusTimer.Start();}}
+        asrSave.Click+=(_,_)=>{try{Save();dirty=false;FlashAsrStatus("语音识别配置已保存。",3);refreshAsrBalance?.Invoke();}catch(Exception ex){FlashAsrStatus(ex.Message,0);}};
+        asrTest.Click+=async(_,_)=>{
+            try
+            {
+                Save();dirty=false;
+                asrTest.IsEnabled=false;
+                FlashAsrStatus("正在测试语音识别连接…",0);
+                string summary=await StreamingAsrRouter.TestAsrConnectionAsync(prefs,CancellationToken.None);
+                FlashAsrStatus(summary,5);
+                refreshAsrBalance?.Invoke();
+            }
+            catch(Exception ex)
+            {
+                FlashAsrStatus("识别连接失败："+ex.Message,0);
+            }
+            finally { asrTest.IsEnabled=true; }
+        };
 
         var asrBody=new StackPanel();
         asrBody.Children.Add(SettingRow("实时识别引擎","选择语音转文字方式：\n• 阿里云百炼：国内直连低延迟，支持同步双语\n• Deepgram：多语种混说与热词\n• 本地离线识别：完全本机免费运行，无需联网\n• 自定义接口：兼容 Groq / vLLM 等 OpenAI 语音接口",asrProvider));
         asrBody.Children.Add(asrUrlRow);
         asrBody.Children.Add(asrModelRow);
         asrBody.Children.Add(asrKeyRow);
-        asrBody.Children.Add(SettingRow("实时翻译方式","选择跨语言字幕翻译来源：\n• 自动选择：优先使用已安装的本地离线翻译或云端同步翻译\n• 本地离线翻译：纯 CPU 本机极速翻译，免费无需联网\n• 云端 AI 翻译：调用下方配置或「AI 连接」中的大模型",translateMode));
-        asrBody.Children.Add(translateUrlRow);
-        asrBody.Children.Add(translateModelRow);
-        asrBody.Children.Add(SettingRow("双语悬浮字幕","翻译开启时，在桌面字幕条中同时显示原文与译文。",bilingual));
-        asrBody.Children.Add(SettingRow("同传输出设备","可选择 VB-Cable 等虚拟麦克风，将同传合成语音送入在线会议。",interpretOutput));
+        asrBody.Children.Add(asrBalance.Container);
+        asrBody.Children.Add(asrActions);
+        asrBody.Children.Add(asrSaveStatus);
+        var realtimeAsrCard=Card("实时语音识别","mic",asrBody);
+
+        // 卡片 3B：实时字幕翻译与同传（独立接口、独立 Key、独立测试）
+        var transActions=new StackPanel {Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,12,0,0)};
+        var transTest=new Button {Content="测试翻译连接",Margin=new Thickness(0,0,10,0),ToolTip="仅测试实时翻译接口与模型是否可用"};
+        var transSave=new Button {Content="保存翻译设置",Style=(Style)FindResource("Primary"),Margin=new Thickness(0)};
+        transActions.Children.Add(transTest);
+        transActions.Children.Add(transSave);
+        var transStatus=new TextBlock {FontSize=13,Foreground=(Brush)FindResource("TextSecondary"),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,6,0,0),Style=progressStyle};
+        var transStatusTimer=new System.Windows.Threading.DispatcherTimer {Interval=TimeSpan.FromSeconds(3.5)};
+        transStatusTimer.Tick+=(_,_)=>{transStatusTimer.Stop();transStatus.Text="";};
+        void FlashTransStatus(string msg,int seconds=4){transStatusTimer.Stop();transStatus.Text=msg;if(seconds>0&&!string.IsNullOrEmpty(msg)){transStatusTimer.Interval=TimeSpan.FromSeconds(seconds);transStatusTimer.Start();}}
+        transSave.Click+=(_,_)=>{try{Save();dirty=false;FlashTransStatus("实时翻译配置已保存。",3);refreshTransBalance?.Invoke();}catch(Exception ex){FlashTransStatus(ex.Message,0);}};
+        transTest.Click+=async(_,_)=>{
+            try
+            {
+                Save();dirty=false;
+                transTest.IsEnabled=false;
+                FlashTransStatus("正在测试实时翻译连接…",0);
+                string summary=await StreamingAsrRouter.TestTranslationConnectionAsync(prefs,CancellationToken.None);
+                FlashTransStatus(summary,5);
+                refreshTransBalance?.Invoke();
+            }
+            catch(Exception ex)
+            {
+                FlashTransStatus("翻译连接失败："+ex.Message,0);
+            }
+            finally { transTest.IsEnabled=true; }
+        };
+
+        var transBody=new StackPanel();
+        transBody.Children.Add(SettingRow("实时翻译方式","选择跨语言字幕翻译来源：\n• 自动选择：若已配置云端 AI，则「本地 30ms 秒出草稿 + 云端高准精翻定稿」双轨运行；未配云端则走本地离线\n• 本地离线翻译：纯 CPU 本机极速翻译，免费无需联网\n• 云端 AI 翻译：全程调用下方配置或「AI 连接」中的大模型",translateMode));
+        transBody.Children.Add(translateUrlRow);
+        transBody.Children.Add(translateModelRow);
+        transBody.Children.Add(translateKeyRow);
+        transBody.Children.Add(transBalance.Container);
+        transBody.Children.Add(SettingRow("双语悬浮字幕","翻译开启时，在桌面字幕条中同时显示原文与译文。",bilingual));
+        transBody.Children.Add(SettingRow("同传输出设备","可选择 VB-Cable 等虚拟麦克风，将同传合成语音送入在线会议。",interpretOutput));
 
         var glossaryHeader=new StackPanel {Orientation=Orientation.Horizontal,Margin=new Thickness(0,14,0,6),VerticalAlignment=VerticalAlignment.Center};
         glossaryHeader.Children.Add(new TextBlock {Text="专业术语表",FontSize=14,FontWeight=FontWeights.Medium,VerticalAlignment=VerticalAlignment.Center});
         glossaryHeader.Children.Add(SettingsIcons.HelpBadge("输入课程或会议专有名词（逗号或换行分隔），将同时用于语音热词识别、实时翻译与会议纪要。"));
-        asrBody.Children.Add(glossaryHeader);
-        asrBody.Children.Add(glossaryBox);
-        asrBody.Children.Add(asrSave);
-        asrBody.Children.Add(asrSaveStatus);
-        var realtimeAsrCard=Card("实时字幕与语音识别","mic",asrBody);
+        transBody.Children.Add(glossaryHeader);
+        transBody.Children.Add(glossaryBox);
+        transBody.Children.Add(transActions);
+        transBody.Children.Add(transStatus);
+        var realtimeTranslateCard=Card("实时字幕翻译与同传","sliders",transBody);
 
-        // 本地离线模型卡片（清晰易懂的 2 行结构化排版，彻底去除研发黑话）
+        // 本地离线模型卡片（支持一键直接下载 + 国内镜像源配置 + 手动导入）
         var asrDot=new Ellipse {Width=8,Height=8,Fill=new SolidColorBrush(Color.FromRgb(148,163,184)),VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,7,0)};
         var asrStateText=new TextBlock {Text="正在检测…",FontSize=13,Foreground=(Brush)FindResource("TextSecondary"),VerticalAlignment=VerticalAlignment.Center};
         var transDot=new Ellipse {Width=8,Height=8,Fill=new SolidColorBrush(Color.FromRgb(148,163,184)),VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,7,0)};
         var transStateText=new TextBlock {Text="正在检测…",FontSize=13,Foreground=(Brush)FindResource("TextSecondary"),VerticalAlignment=VerticalAlignment.Center};
         var sherpaMsg=new TextBlock {FontSize=13,Foreground=(Brush)FindResource("TextSecondary"),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,10,0,0),Style=progressStyle};
+
+        var downloadAsrBtn=new Button {Content="直接下载",Style=(Style)FindResource("Primary"),Margin=new Thickness(0,0,8,0),ToolTip="自动下载并配置离线语音识别套件（实时识别 + 句末校对 + 自动断句）"};
+        var importPass1=new Button {Content="导入实时模型",Margin=new Thickness(0,0,8,0),ToolTip="导入离线流式语音识别模型目录（用于边听边出字）"};
+        var importPass2=new Button {Content="导入校对模型",Margin=new Thickness(0,0,8,0),ToolTip="导入句末高精度校对模型目录（补全标点与纠错）"};
+        var importVad=new Button {Content="导入断句模型",Margin=new Thickness(0),ToolTip="导入静音断句模型（silero_vad.onnx）"};
+        var downloadTransBtn=new Button {Content="直接下载",Style=(Style)FindResource("Primary"),Margin=new Thickness(0,0,8,0),ToolTip="自动下载并配置离线英↔中翻译模型（Bergamot INT8，每语对约 36 MB）"};
+        var importBergamot=new Button {Content="导入翻译语对",Margin=new Thickness(0,0,8,0),ToolTip="导入离线翻译语对目录（如 en-zh、zh-en）"};
+        var openSherpaDir=new Button {Content="打开模型目录",Margin=new Thickness(0),ToolTip="在资源管理器中查看已安装的本地模型文件"};
+
+        var modelDownloadBar=new ProgressBar {Height=6,Minimum=0,Maximum=100,Value=0,Visibility=Visibility.Collapsed,Margin=new Thickness(0,10,0,0),Foreground=(Brush)FindResource("Accent"),Background=new SolidColorBrush(Color.FromRgb(226,232,240)),BorderThickness=new Thickness(0)};
+        var cancelModelDownloadBtn=new Button {Content="取消下载",Visibility=Visibility.Collapsed,Margin=new Thickness(10,0,0,0),Height=30,Padding=new Thickness(12,4,12,4)};
+        var modelProgressRow=new DockPanel {Margin=new Thickness(0,6,0,0),Visibility=Visibility.Collapsed};
+        DockPanel.SetDock(cancelModelDownloadBtn,Dock.Right);
+        modelProgressRow.Children.Add(cancelModelDownloadBtn);
+        modelProgressRow.Children.Add(modelDownloadBar);
+
+        CancellationTokenSource? modelDownloadCts=null;
+        bool IsModelDownloading()=>modelDownloadCts!=null;
+
+        void SetModelButtonsEnabled(bool enabled)
+        {
+            downloadAsrBtn.IsEnabled=enabled;
+            downloadTransBtn.IsEnabled=enabled;
+            importPass1.IsEnabled=enabled;
+            importPass2.IsEnabled=enabled;
+            importVad.IsEnabled=enabled;
+            importBergamot.IsEnabled=enabled;
+        }
 
         void RefreshOfflineStatuses()
         {
@@ -287,37 +474,123 @@ public sealed class SettingsView : UserControl
             {
                 asrDot.Fill=new SolidColorBrush(Color.FromRgb(34,197,94));
                 asrStateText.Text=hasVad?"已就绪（实时识别 · 句末校对 · 自动断句）":"已就绪（实时识别 · 句末校对）";
+                downloadAsrBtn.Content=hasVad?"重新下载":"补全断句";
             }
             else if(hasStream||hasSense)
             {
                 asrDot.Fill=new SolidColorBrush(Color.FromRgb(245,158,11));
                 asrStateText.Text=hasStream?"已安装实时识别（可选补装句末校对）":"已安装句末校对（建议补装实时识别）";
+                downloadAsrBtn.Content="补全下载";
             }
             else
             {
                 asrDot.Fill=new SolidColorBrush(Color.FromRgb(148,163,184));
                 asrStateText.Text="未安装";
+                downloadAsrBtn.Content="直接下载";
             }
 
             var pairs=LocalTranslationModels.InstalledPairs();
+            bool hasEnZh=pairs.Any(p=>p.PairCode.Equals("en-zh",StringComparison.OrdinalIgnoreCase));
+            bool hasZhEn=pairs.Any(p=>p.PairCode.Equals("zh-en",StringComparison.OrdinalIgnoreCase));
             if(pairs.Count>0)
             {
                 transDot.Fill=new SolidColorBrush(Color.FromRgb(34,197,94));
                 var labels=pairs.Select(p=>p.PairCode switch{"en-zh"=>"英→中","zh-en"=>"中→英",_=>p.PairCode});
                 transStateText.Text=$"已就绪（{string.Join("、",labels)}）";
+                downloadTransBtn.Content=hasEnZh&&hasZhEn?"重新下载":"补全下载";
             }
             else
             {
                 transDot.Fill=new SolidColorBrush(Color.FromRgb(148,163,184));
                 transStateText.Text="未安装";
+                downloadTransBtn.Content="直接下载";
             }
         }
 
-        var importPass1=new Button {Content="导入实时模型",Margin=new Thickness(0,0,8,0),ToolTip="导入离线流式语音识别模型目录（用于边听边出字）"};
-        var importPass2=new Button {Content="导入校对模型",Margin=new Thickness(0,0,8,0),ToolTip="导入句末高精度校对模型目录（补全标点与纠错）"};
-        var importVad=new Button {Content="导入断句模型",Margin=new Thickness(0),ToolTip="导入静音断句模型（silero_vad.onnx）"};
-        var importBergamot=new Button {Content="导入翻译语对",Margin=new Thickness(0,0,8,0),ToolTip="导入离线翻译语对目录（如 en-zh、zh-en）"};
-        var openSherpaDir=new Button {Content="打开模型目录",Margin=new Thickness(0),ToolTip="在资源管理器中查看已安装的本地模型文件"};
+        modelMirrorMode.Style=(Style)FindResource("SettingsChoice");modelMirrorMode.Width=240;
+        modelMirrorMode.Items.Add("国内镜像加速（推荐）");
+        modelMirrorMode.Items.Add("官方源直连（HF / GitHub）");
+        modelMirrorMode.Items.Add("自定义镜像源");
+        modelMirrorMode.SelectedIndex=DownloadMirrorModes.Normalize(prefs.DownloadMirrorMode) switch
+        {
+            DownloadMirrorModes.Official => 1,
+            DownloadMirrorModes.Custom => 2,
+            _ => 0
+        };
+        foreach(var field in new[]{hfMirrorBox,ghMirrorBox}){field.Style=(Style)FindResource("SettingsInput");field.FontSize=13;field.Height=34;field.Padding=new Thickness(10,5,10,5);}
+        hfMirrorBox.Text=string.IsNullOrWhiteSpace(prefs.HuggingFaceMirrorUrl)?DownloadMirrorResolver.DefaultHuggingFaceMirror:prefs.HuggingFaceMirrorUrl;
+        ghMirrorBox.Text=string.IsNullOrWhiteSpace(prefs.GitHubMirrorPrefix)?DownloadMirrorResolver.DefaultGitHubMirrorPrefix:prefs.GitHubMirrorPrefix;
+        var hfMirrorRow=FormRow("HF 镜像地址",hfMirrorBox,"用于下载语音识别模型，默认 https://hf-mirror.com");
+        var ghMirrorRow=FormRow("GitHub 加速前缀",ghMirrorBox,"用于下载离线翻译与断句模型，默认 https://gh-proxy.com/");
+        void RefreshMirrorFields()
+        {
+            bool custom=modelMirrorMode.SelectedIndex==2;
+            hfMirrorRow.Visibility=ghMirrorRow.Visibility=custom?Visibility.Visible:Visibility.Collapsed;
+        }
+        void PersistMirrorSettings()
+        {
+            prefs.DownloadMirrorMode=modelMirrorMode.SelectedIndex switch {1=>DownloadMirrorModes.Official,2=>DownloadMirrorModes.Custom,_=>DownloadMirrorModes.ChinaMirror};
+            prefs.HuggingFaceMirrorUrl=DownloadMirrorResolver.NormalizeBaseUrl(hfMirrorBox.Text,DownloadMirrorResolver.DefaultHuggingFaceMirror);
+            prefs.GitHubMirrorPrefix=DownloadMirrorResolver.NormalizePrefix(ghMirrorBox.Text,DownloadMirrorResolver.DefaultGitHubMirrorPrefix);
+            prefs.Save();
+        }
+        RefreshMirrorFields();
+        modelMirrorMode.SelectionChanged+=(_,_)=>{RefreshMirrorFields();PersistMirrorSettings();};
+        hfMirrorBox.LostFocus+=(_,_)=>{PersistMirrorSettings();hfMirrorBox.Text=prefs.HuggingFaceMirrorUrl;};
+        ghMirrorBox.LostFocus+=(_,_)=>{PersistMirrorSettings();ghMirrorBox.Text=prefs.GitHubMirrorPrefix;};
+
+        async Task RunModelDownloadAsync(Func<IProgress<OfflineModelProgress>,CancellationToken,Task> worker)
+        {
+            if(IsModelDownloading()) return;
+            PersistMirrorSettings();
+            modelDownloadCts=new CancellationTokenSource();
+            SetModelButtonsEnabled(false);
+            modelDownloadBar.Value=0;
+            modelDownloadBar.Visibility=Visibility.Visible;
+            cancelModelDownloadBtn.Visibility=Visibility.Visible;
+            modelProgressRow.Visibility=Visibility.Visible;
+            var progress=new Progress<OfflineModelProgress>(p=>{
+                modelDownloadBar.Value=Math.Clamp(p.Percent,0,100);
+                sherpaMsg.Text=p.Message;
+            });
+            try
+            {
+                await worker(progress,modelDownloadCts.Token);
+                RefreshOfflineStatuses();
+            }
+            catch(OperationCanceledException)
+            {
+                sherpaMsg.Text="模型下载已取消，可随时重试。";
+            }
+            catch(Exception ex)
+            {
+                sherpaMsg.Text="模型下载失败："+ex.Message;
+            }
+            finally
+            {
+                modelDownloadCts?.Dispose();
+                modelDownloadCts=null;
+                SetModelButtonsEnabled(true);
+                modelDownloadBar.Visibility=Visibility.Collapsed;
+                cancelModelDownloadBtn.Visibility=Visibility.Collapsed;
+                modelProgressRow.Visibility=Visibility.Collapsed;
+            }
+        }
+
+        cancelModelDownloadBtn.Click+=(_,_)=>modelDownloadCts?.Cancel();
+        downloadAsrBtn.Click+=async(_,_)=>{
+            bool allInstalled=SherpaOnnxModels.StreamingAvailable&&SherpaOnnxModels.SenseVoiceAvailable&&SherpaOnnxModels.SileroVadAvailable;
+            if(allInstalled&&MessageBox.Show(Owner??Window.GetWindow(this),"离线语音识别模型（实时识别、句末校对、自动断句）已全部就绪，是否重新下载并覆盖？","重新下载离线语音模型",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)
+                return;
+            await RunModelDownloadAsync((p,ct)=>OfflineModelDownloader.DownloadAsrModelsAsync(prefs,allInstalled,p,ct));
+        };
+        downloadTransBtn.Click+=async(_,_)=>{
+            var pairs=LocalTranslationModels.InstalledPairs();
+            bool bothInstalled=pairs.Any(p=>p.PairCode.Equals("en-zh",StringComparison.OrdinalIgnoreCase))&&pairs.Any(p=>p.PairCode.Equals("zh-en",StringComparison.OrdinalIgnoreCase));
+            if(bothInstalled&&MessageBox.Show(Owner??Window.GetWindow(this),"离线字幕翻译模型（英→中、中→英）已全部就绪，是否重新下载并覆盖？","重新下载离线翻译模型",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)
+                return;
+            await RunModelDownloadAsync((p,ct)=>OfflineModelDownloader.DownloadTranslationModelsAsync(prefs,bothInstalled,p,ct));
+        };
 
         void ImportSherpa(bool senseVoice)
         {
@@ -348,13 +621,17 @@ public sealed class SettingsView : UserControl
         openSherpaDir.Click+=(_,_)=>{Directory.CreateDirectory(Paths.Models);System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Paths.Models){UseShellExecute=true});};
 
         var asrStatusLine=new StackPanel {Orientation=Orientation.Horizontal};asrStatusLine.Children.Add(asrDot);asrStatusLine.Children.Add(asrStateText);
-        var asrButtons=new WrapPanel {HorizontalAlignment=HorizontalAlignment.Right};asrButtons.Children.Add(importPass1);asrButtons.Children.Add(importPass2);asrButtons.Children.Add(importVad);
+        var asrButtons=new WrapPanel {HorizontalAlignment=HorizontalAlignment.Right};asrButtons.Children.Add(downloadAsrBtn);asrButtons.Children.Add(importPass1);asrButtons.Children.Add(importPass2);asrButtons.Children.Add(importVad);
         var transStatusLine=new StackPanel {Orientation=Orientation.Horizontal};transStatusLine.Children.Add(transDot);transStatusLine.Children.Add(transStateText);
-        var transButtons=new WrapPanel {HorizontalAlignment=HorizontalAlignment.Right};transButtons.Children.Add(importBergamot);transButtons.Children.Add(openSherpaDir);
+        var transButtons=new WrapPanel {HorizontalAlignment=HorizontalAlignment.Right};transButtons.Children.Add(downloadTransBtn);transButtons.Children.Add(importBergamot);transButtons.Children.Add(openSherpaDir);
 
         var sherpaBody=new StackPanel();
+        sherpaBody.Children.Add(SettingRow("模型下载源","国内网络建议使用「国内镜像加速」（hf-mirror + GitHub 加速），无需代理即可直接下载离线模型；下载失败时会自动回退官方源。",modelMirrorMode));
+        sherpaBody.Children.Add(hfMirrorRow);
+        sherpaBody.Children.Add(ghMirrorRow);
         sherpaBody.Children.Add(StatusRow("离线语音识别","用于完全离线、免费地将声音转为实时字幕与文字。",asrStatusLine,asrButtons));
         sherpaBody.Children.Add(StatusRow("离线字幕翻译","用于完全离线、零显存地实现英中互译实时字幕。",transStatusLine,transButtons,showDivider:false));
+        sherpaBody.Children.Add(modelProgressRow);
         sherpaBody.Children.Add(sherpaMsg);
         var sherpaModelCard=Card("本地离线模型","cpu",sherpaBody,"所有离线模型均在本机 CPU 运行，不占用显存、无需联网，隐私数据不上传云端。");
 
@@ -412,7 +689,7 @@ public sealed class SettingsView : UserControl
         var cards=new Dictionary<string,List<Border>> {
             ["常规"]=[Card("录音与笔记","settings",general)],
             ["AI 连接"]=[apiCard,advancedCard],
-            ["语音与字幕"]=[realtimeAsrCard,sherpaModelCard],
+            ["语音与字幕"]=[realtimeAsrCard,realtimeTranslateCard,sherpaModelCard],
             ["存储与数据"]=[Card("保存位置","database",storage)],
             ["快捷键"]=[Card("键盘快捷键","keyboard",shortcuts)],
             ["外观"]=[Card("视觉风格","palette",appearance)],
@@ -460,11 +737,11 @@ public sealed class SettingsView : UserControl
             {
                 var category=(string)button.Tag;
                 var keywords=category switch {
-                    "AI 连接"=>"接口 地址 模型 API Key 密钥 超时 流式 SSE",
-                    "语音与字幕"=>"实时 字幕 Deepgram 百炼 本地 离线 模型 翻译 术语 热词 双语 同传 VB-Cable",
-                    "常规"=>"自动 整理 笔记 模式 会议 纪要 思考 字数 桌面字幕字号 字体 悬浮球",
+                    "AI 连接"=>"接口 地址 模型 API Key 密钥 余额 费用 超时 流式 SSE 帮助 文档 云端 指南",
+                    "语音与字幕"=>"实时 字幕 Deepgram 百炼 本地 离线 模型 下载 镜像 加速 余额 费用 翻译 术语 热词 双语 同传 VB-Cable 帮助 文档 云端 指南",
+                    "常规"=>"自动 整理 笔记 模式 会议 纪要 思考 字数 桌面字幕字号 字体 悬浮球 录音 音源 麦克风 话筒 输入 设备 试音 自检",
                     "存储与数据"=>"截屏 截图 文件夹 路径 download",
-                    "关于与更新"=>"版本 更新 检查",
+                    "关于与更新"=>"版本 更新 检查 镜像 加速",
                     _=>category
                 };
                 button.Visibility=(category+keywords).Contains(query,StringComparison.OrdinalIgnoreCase)?Visibility.Visible:Visibility.Collapsed;
@@ -480,19 +757,36 @@ public sealed class SettingsView : UserControl
         Loaded+=(_,_)=>{
             _ = Task.Run(()=>{
                 var devices=SimultaneousInterpreter.ListOutputDevices();
+                var mics=AudioRecorder.ListInputDevices();
                 Dispatcher.BeginInvoke(()=>{
                     outDevices=devices;
                     interpretOutput.Items.Clear();
                     foreach(var dev in outDevices) interpretOutput.Items.Add(dev.Name);
                     int devIdx=outDevices.ToList().FindIndex(d=>d.Id==prefs.InterpretOutputDevice);
                     interpretOutput.SelectedIndex=devIdx<0?0:devIdx;
+
+                    loadingInputDevices=true;
+                    inDevices=mics;
+                    audioInputDevice.Items.Clear();
+                    foreach(var mic in inDevices) audioInputDevice.Items.Add(mic.Name);
+                    int micIdx=inDevices.ToList().FindIndex(d=>d.Id==prefs.AudioInputDeviceId);
+                    audioInputDevice.SelectedIndex=micIdx<0?0:micIdx;
+                    loadingInputDevices=false;
+                    RefreshMicDeviceEnabled();
+
                     RefreshOfflineStatuses();
+                    refreshAiBalance?.Invoke();
+                    if(StreamingAsrRouter.Providers[Math.Clamp(asrProvider.SelectedIndex,0,StreamingAsrRouter.Providers.Length-1)].Id!="sherpa_twopass")
+                        refreshAsrBalance?.Invoke();
+                    if(translateMode.SelectedIndex!=1)
+                        refreshTransBalance?.Invoke();
                 },System.Windows.Threading.DispatcherPriority.Background);
             });
         };
 
         Closing+=(_,e)=> {
             if(updates.IsDownloading){updates.Cancel();e.Cancel=true;status.Text="正在取消更新下载，请稍后关闭。";return;}
+            if(IsModelDownloading()){modelDownloadCts?.Cancel();e.Cancel=true;sherpaMsg.Text="正在取消模型下载，请稍后关闭。";return;}
             if(dirty) {try {Save();dirty=false;}catch(Exception ex){e.Cancel=true;status.Text=ex.Message;}}
             CanDetach=!e.Cancel;
         };
@@ -660,7 +954,135 @@ public sealed class SettingsView : UserControl
         prefs.CaptionTranslationBaseUrl=translateUrl.Text.Trim();
         prefs.CaptionTranslationModel=translateModel.Text.Trim();
         if(!string.IsNullOrWhiteSpace(asrKey.Password)) prefs.SetAsrKey(asrKey.Password);
+        if(!string.IsNullOrWhiteSpace(translateKey.Password)) prefs.SetCaptionTranslationKey(translateKey.Password);
         prefs.CaptionGlossary=glossaryBox.Text.Trim();
+        prefs.DownloadMirrorMode=modelMirrorMode.SelectedIndex switch {1=>DownloadMirrorModes.Official,2=>DownloadMirrorModes.Custom,_=>DownloadMirrorModes.ChinaMirror};
+        prefs.HuggingFaceMirrorUrl=DownloadMirrorResolver.NormalizeBaseUrl(hfMirrorBox.Text,DownloadMirrorResolver.DefaultHuggingFaceMirror);
+        prefs.GitHubMirrorPrefix=DownloadMirrorResolver.NormalizePrefix(ghMirrorBox.Text,DownloadMirrorResolver.DefaultGitHubMirrorPrefix);
         prefs.SaveApi();
+    }
+
+    private Preferences BuildDraftPreferences()
+    {
+        var draft=new Preferences
+        {
+            BaseUrl=address.Text.Trim(),
+            Model=model.Text.Trim(),
+            EncryptedKey=prefs.EncryptedKey,
+            AsrProvider=StreamingAsrRouter.Providers[Math.Clamp(asrProvider.SelectedIndex,0,StreamingAsrRouter.Providers.Length-1)].Id,
+            AsrBaseUrl=asrUrl.Text.Trim(),
+            AsrModel=asrModel.Text.Trim(),
+            AsrEncryptedKey=prefs.AsrEncryptedKey,
+            CaptionTranslationMode=translateMode.SelectedIndex switch {1=>"local_nmt",2=>"cloud_llm",_=>"auto"},
+            CaptionTranslationBaseUrl=translateUrl.Text.Trim(),
+            CaptionTranslationModel=translateModel.Text.Trim(),
+            CaptionTranslationEncryptedKey=prefs.CaptionTranslationEncryptedKey
+        };
+        if(!string.IsNullOrWhiteSpace(key.Password)) draft.SetKey(key.Password);
+        if(!string.IsNullOrWhiteSpace(asrKey.Password)) draft.SetAsrKey(asrKey.Password);
+        if(!string.IsNullOrWhiteSpace(translateKey.Password)) draft.SetCaptionTranslationKey(translateKey.Password);
+        return draft;
+    }
+
+    private (Border Container,Action Refresh) CreateBalanceStrip(string label,Func<CancellationToken,Task<CloudBalanceResult>> query)
+    {
+        var dot=new Ellipse {Width=8,Height=8,Fill=new SolidColorBrush(Color.FromRgb(148,163,184)),VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0)};
+        var titleText=new TextBlock {Text=label+"：",FontSize=13,FontWeight=FontWeights.Medium,Foreground=new SolidColorBrush(Color.FromRgb(51,65,85)),VerticalAlignment=VerticalAlignment.Center};
+        var valueText=new TextBlock {Text="等待查询…",FontSize=13,FontWeight=FontWeights.SemiBold,Foreground=new SolidColorBrush(Color.FromRgb(15,23,42)),VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};
+        var detailText=new TextBlock {FontSize=12,Foreground=(Brush)FindResource("TextSecondary"),Margin=new Thickness(16,3,0,0),TextWrapping=TextWrapping.Wrap,Visibility=Visibility.Collapsed};
+
+        var refreshBtn=new Button {Content="刷新余额",FontSize=12,Padding=new Thickness(10,4,10,4),Margin=new Thickness(8,0,0,0),VerticalAlignment=VerticalAlignment.Center};
+        var consoleBtn=new Button {Content="费用控制台",FontSize=12,Padding=new Thickness(10,4,10,4),Margin=new Thickness(6,0,0,0),VerticalAlignment=VerticalAlignment.Center,Visibility=Visibility.Collapsed,Background=new SolidColorBrush(Color.FromRgb(239,246,255)),Foreground=(Brush)FindResource("Accent")};
+        string? currentConsoleUrl=null;
+        consoleBtn.Click+=(_,_)=>{
+            if(!string.IsNullOrWhiteSpace(currentConsoleUrl))
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(currentConsoleUrl){UseShellExecute=true}); } catch { }
+        };
+
+        var actionsPanel=new StackPanel {Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+        actionsPanel.Children.Add(consoleBtn);
+        actionsPanel.Children.Add(refreshBtn);
+
+        var mainLine=new StackPanel {Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+        mainLine.Children.Add(dot);
+        mainLine.Children.Add(titleText);
+        mainLine.Children.Add(valueText);
+
+        var leftStack=new StackPanel {VerticalAlignment=VerticalAlignment.Center};
+        leftStack.Children.Add(mainLine);
+        leftStack.Children.Add(detailText);
+
+        var grid=new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.ColumnDefinitions.Add(new ColumnDefinition {Width=GridLength.Auto});
+        grid.Children.Add(leftStack);
+        Grid.SetColumn(actionsPanel,1);
+        grid.Children.Add(actionsPanel);
+
+        var strip=new Border
+        {
+            Background=new SolidColorBrush(Color.FromRgb(248,250,252)),
+            BorderBrush=new SolidColorBrush(Color.FromRgb(226,232,240)),
+            BorderThickness=new Thickness(1),
+            CornerRadius=new CornerRadius(10),
+            Padding=new Thickness(12,8,12,8),
+            Margin=new Thickness(0,10,0,2),
+            Child=grid
+        };
+
+        CancellationTokenSource? activeCts=null;
+        Closing+=(_,_)=>activeCts?.Cancel();
+
+        async void TriggerRefresh()
+        {
+            activeCts?.Cancel();
+            activeCts?.Dispose();
+            var cts=new CancellationTokenSource();
+            activeCts=cts;
+            refreshBtn.IsEnabled=false;
+            dot.Fill=new SolidColorBrush(Color.FromRgb(148,163,184));
+            valueText.Text="正在查询余额…";
+            detailText.Visibility=Visibility.Collapsed;
+            try
+            {
+                var result=await query(cts.Token);
+                if(cts.IsCancellationRequested) return;
+                dot.Fill=result.Status switch
+                {
+                    CloudBalanceStatus.Available or CloudBalanceStatus.Local => new SolidColorBrush(Color.FromRgb(34,197,94)),
+                    CloudBalanceStatus.Low => new SolidColorBrush(Color.FromRgb(245,158,11)),
+                    CloudBalanceStatus.Empty or CloudBalanceStatus.Error => new SolidColorBrush(Color.FromRgb(239,68,68)),
+                    _ => new SolidColorBrush(Color.FromRgb(148,163,184))
+                };
+                valueText.Text=string.IsNullOrWhiteSpace(result.ProviderName)
+                    ? result.Summary
+                    : $"{result.ProviderName} · {result.Summary}";
+                if(!string.IsNullOrWhiteSpace(result.Detail))
+                {
+                    detailText.Text=result.Detail;
+                    detailText.Visibility=Visibility.Visible;
+                }
+                else
+                {
+                    detailText.Text="";
+                    detailText.Visibility=Visibility.Collapsed;
+                }
+                currentConsoleUrl=result.ConsoleUrl;
+                consoleBtn.Visibility=string.IsNullOrWhiteSpace(currentConsoleUrl)?Visibility.Collapsed:Visibility.Visible;
+            }
+            catch(OperationCanceledException) { }
+            catch(Exception ex)
+            {
+                dot.Fill=new SolidColorBrush(Color.FromRgb(239,68,68));
+                valueText.Text="查询失败："+ex.Message;
+            }
+            finally
+            {
+                if(ReferenceEquals(activeCts,cts)) refreshBtn.IsEnabled=true;
+            }
+        }
+
+        refreshBtn.Click+=(_,_)=>TriggerRefresh();
+        return (strip,TriggerRefresh);
     }
 }

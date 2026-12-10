@@ -215,3 +215,142 @@ internal static class Pcm16Converter
         return ms.ToArray();
     }
 }
+
+/// <summary>
+/// Stateful streaming resampler that converts continuous WASAPI PCM chunks into 16kHz mono float32
+/// without resetting FIR filter state across chunk boundaries.
+/// </summary>
+internal sealed class StreamingMono16kResampler
+{
+    private WaveFormat? currentFormat;
+    private BufferedWaveProvider? sourceBuffer;
+    private ISampleProvider? converter;
+    private readonly float[] scratch = new float[4096];
+
+    internal float[] Process(WaveFormat format, byte[] bytes, int offset, int count)
+    {
+        if (count <= 0) return [];
+        var standard = format is WaveFormatExtensible ext ? ext.ToStandardWaveFormat() : format;
+        if (currentFormat == null || !currentFormat.Equals(standard))
+        {
+            currentFormat = standard;
+            sourceBuffer = new BufferedWaveProvider(standard)
+            {
+                DiscardOnBufferOverflow = true,
+                ReadFully = false,
+                BufferDuration = TimeSpan.FromSeconds(2)
+            };
+            ISampleProvider provider = sourceBuffer.ToSampleProvider();
+            if (provider.WaveFormat.Channels == 2) provider = new StereoToMonoSampleProvider(provider);
+            else if (provider.WaveFormat.Channels > 2) provider = new MultiplexingSampleProvider([provider], 1);
+            if (provider.WaveFormat.SampleRate != 16000) provider = new WdlResamplingSampleProvider(provider, 16000);
+            converter = provider;
+        }
+
+        sourceBuffer!.AddSamples(bytes, offset, count);
+        var output = new List<float>(Math.Max(320, count / 4));
+        int read;
+        while ((read = converter!.Read(scratch, 0, scratch.Length)) > 0)
+        {
+            output.AddRange(scratch.AsSpan(0, read));
+            if (read < scratch.Length) break;
+        }
+        return output.ToArray();
+    }
+}
+
+/// <summary>
+/// Scene- and audio-source-aware endpointing parameters matching natural speech pause distributions.
+/// </summary>
+internal sealed record SpeechEndpointProfile(
+    string SceneId,
+    bool UsesMicrophone,
+    int EndSilenceMs,
+    int ContinuationGraceMs,
+    int PreRollMs,
+    int MaxUtteranceSeconds,
+    int DeepgramEndpointingMs,
+    int DeepgramUtteranceEndMs,
+    int DashScopeMaxSilenceMs,
+    double StitchWindowSeconds)
+{
+    private static readonly string[] ChineseContinuations =
+    [
+        "因为", "但是", "不过", "所以", "而且", "然后", "如果", "虽然",
+        "就是", "其实", "我觉得", "比如说", "比如", "也就是说", "还有", "以及", "或者", "并且", "那么"
+    ];
+
+    private static readonly string[] EnglishContinuations =
+    [
+        "and", "but", "because", "so", "or", "if", "that", "which", "with", "to", "then", "also"
+    ];
+
+    internal static SpeechEndpointProfile Default => Resolve("classroom", AudioInputModes.Both);
+
+    internal static SpeechEndpointProfile Resolve(string? sceneId, string? audioInputMode)
+    {
+        string scene = string.IsNullOrWhiteSpace(sceneId) ? "classroom" : sceneId.Trim().ToLowerInvariant();
+        if (scene == "direct") scene = "classroom";
+        bool mic = AudioInputModes.Normalize(audioInputMode) != AudioInputModes.System;
+
+        return (scene, mic) switch
+        {
+            // 工作会议：多人快节奏轮流发言，避免把不同发言人粘成一段，同时容忍单人 0.4-0.8s 换气
+            ("meeting", false) => new("meeting", false, 750, 300, 200, 16, 650, 1100, 800, 0.85),
+            ("meeting", true)  => new("meeting", true,  900, 350, 240, 16, 800, 1250, 950, 1.00),
+
+            // 访谈沟通：问答交替明显，受访者回答中常有 0.6-0.9s 组织语言停顿
+            ("interview", false) => new("interview", false,  850, 350, 200, 18, 750, 1200,  950, 0.95),
+            ("interview", true)  => new("interview", true,  1050, 400, 240, 18, 900, 1400, 1150, 1.15),
+
+            // 学术讲座：长难句、思考停顿与强调停顿多，优先保证整句逻辑完整
+            ("lecture", false) => new("lecture", false, 1150, 450, 200, 20,  950, 1500, 1250, 1.25),
+            ("lecture", true)  => new("lecture", true,  1350, 500, 240, 22, 1100, 1700, 1450, 1.45),
+
+            // 网课学习 / 自定义：讲授节奏均衡，兼顾板书翻页停顿与实时响应
+            (_, false) => new(scene, false,  950, 400, 200, 18, 800, 1300, 1050, 1.10),
+            (_, true)  => new(scene, true,  1150, 450, 240, 20, 950, 1500, 1250, 1.30)
+        };
+    }
+
+    internal static bool EndsWithTerminalPunctuation(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        ReadOnlySpan<char> span = text.AsSpan().TrimEnd();
+        if (span.IsEmpty) return false;
+        char last = span[^1];
+        if (last is '”' or '"' or '’' or '\'' or ')' or '）' && span.Length > 1)
+            last = span[^2];
+        return last is '。' or '！' or '？' or '.' or '!' or '?';
+    }
+
+    internal static bool LooksIncomplete(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        string trimmed = text.Trim();
+        if (EndsWithTerminalPunctuation(trimmed)) return false;
+
+        char last = trimmed[^1];
+        if (last is '，' or ',' or '、' or '；' or ';' or '：' or ':' or '…' or '—' or '-')
+            return true;
+
+        if (trimmed.Length <= 3)
+            return true;
+
+        foreach (string cue in ChineseContinuations)
+        {
+            if (trimmed.EndsWith(cue, StringComparison.Ordinal))
+                return true;
+        }
+
+        int lastSpace = trimmed.LastIndexOf(' ');
+        string lastWord = (lastSpace >= 0 ? trimmed[(lastSpace + 1)..] : trimmed).TrimEnd(',', ';', ':');
+        foreach (string cue in EnglishContinuations)
+        {
+            if (lastWord.Equals(cue, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+}

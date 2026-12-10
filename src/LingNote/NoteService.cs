@@ -82,11 +82,11 @@ public sealed class NoteService
         bool chinese=target.Code=="zh";
         string language=chinese?"Simplified Chinese":$"{target.Label} ({target.Code})";
         var sb=new StringBuilder();
-        sb.Append($"Translate spoken caption into {language}. Output ONLY the translation, preserving names/numbers/terms.");
+        sb.Append($"You are a faithful real-time translator. Translate the ENTIRE user text into {language} completely and accurately from start to finish. Do NOT omit, skip, summarize, or drop any clause, detail, name, number, or technical term. Output ONLY the translation.");
         if(glossary is {Length:>0})
             sb.Append(" Terms: ").Append(string.Join(", ",glossary.Take(25))).Append('.');
         if(recentContext is {Count:>0})
-            sb.Append(" Prev context (do not repeat): ").Append(string.Join(" | ",recentContext.TakeLast(2)));
+            sb.Append(" Background context for disambiguation only (translate ONLY the user message in full): ").Append(string.Join(" | ",recentContext.TakeLast(2)));
         var partial=new StringBuilder();
         var translation=(await Request(config,sb.ToString(),text,onPartial==null?null:chunk=>
         {

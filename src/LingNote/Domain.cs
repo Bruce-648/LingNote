@@ -97,12 +97,20 @@ public sealed class Preferences
     public string CaptionTranslationMode { get; set; } = "auto";
     public string CaptionTranslationBaseUrl { get; set; } = "";
     public string CaptionTranslationModel { get; set; } = "";
+    public string CaptionTranslationEncryptedKey { get; set; } = "";
     public string InterpretOutputDevice { get; set; } = "";
+    public string AudioInputMode { get; set; } = AudioInputModes.Both;
+    public string AudioInputDeviceId { get; set; } = "";
     public string TtsModel { get; set; } = "tts-1";
+    public string DownloadMirrorMode { get; set; } = DownloadMirrorModes.ChinaMirror;
+    public string HuggingFaceMirrorUrl { get; set; } = DownloadMirrorResolver.DefaultHuggingFaceMirror;
+    public string GitHubMirrorPrefix { get; set; } = DownloadMirrorResolver.DefaultGitHubMirrorPrefix;
     public string GetKey() => Unprotect(EncryptedKey);
     public void SetKey(string key) => EncryptedKey = Protect(key);
     public string GetAsrKey() => Unprotect(AsrEncryptedKey);
     public void SetAsrKey(string key) => AsrEncryptedKey = Protect(key);
+    public string GetCaptionTranslationKey() => Unprotect(CaptionTranslationEncryptedKey);
+    public void SetCaptionTranslationKey(string key) => CaptionTranslationEncryptedKey = Protect(key);
     public string[] GlossaryTerms() => CaptionGlossary.Split([',', '，', ';', '；', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).Take(60).ToArray();
     private static string Unprotect(string encrypted) => string.IsNullOrEmpty(encrypted) ? "" : Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(encrypted), null, DataProtectionScope.CurrentUser));
     private static string Protect(string plain) => string.IsNullOrWhiteSpace(plain) ? "" : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(plain.Trim()), null, DataProtectionScope.CurrentUser));
@@ -126,7 +134,7 @@ public sealed class Preferences
         lock(settingsGate) {
             Paths.Init();
             if(!apiChanged && (File.Exists(SettingsFile)||File.Exists(SettingsFile+".bak"))) {
-                var saved=Load();BaseUrl=saved.BaseUrl;Model=saved.Model;EncryptedKey=saved.EncryptedKey;ThinkingMode=saved.ThinkingMode;ThinkingProtocol=saved.ThinkingProtocol;GenerationMode=saved.GenerationMode;CustomScenePrompt=saved.CustomScenePrompt;RequestTimeoutSeconds=saved.RequestTimeoutSeconds;Stream=saved.Stream;ChunkCharacters=saved.ChunkCharacters;AsrProvider=saved.AsrProvider;AsrBaseUrl=saved.AsrBaseUrl;AsrModel=saved.AsrModel;AsrEncryptedKey=saved.AsrEncryptedKey;CaptionGlossary=saved.CaptionGlossary;CaptionTranslationMode=saved.CaptionTranslationMode;CaptionTranslationBaseUrl=saved.CaptionTranslationBaseUrl;CaptionTranslationModel=saved.CaptionTranslationModel;InterpretOutputDevice=saved.InterpretOutputDevice;TtsModel=saved.TtsModel;
+                var saved=Load();BaseUrl=saved.BaseUrl;Model=saved.Model;EncryptedKey=saved.EncryptedKey;ThinkingMode=saved.ThinkingMode;ThinkingProtocol=saved.ThinkingProtocol;GenerationMode=saved.GenerationMode;CustomScenePrompt=saved.CustomScenePrompt;RequestTimeoutSeconds=saved.RequestTimeoutSeconds;Stream=saved.Stream;ChunkCharacters=saved.ChunkCharacters;AsrProvider=saved.AsrProvider;AsrBaseUrl=saved.AsrBaseUrl;AsrModel=saved.AsrModel;AsrEncryptedKey=saved.AsrEncryptedKey;CaptionGlossary=saved.CaptionGlossary;CaptionTranslationMode=saved.CaptionTranslationMode;CaptionTranslationBaseUrl=saved.CaptionTranslationBaseUrl;CaptionTranslationModel=saved.CaptionTranslationModel;CaptionTranslationEncryptedKey=saved.CaptionTranslationEncryptedKey;InterpretOutputDevice=saved.InterpretOutputDevice;TtsModel=saved.TtsModel;
             }
             var temporary=SettingsFile+"."+Guid.NewGuid().ToString("N")+".tmp";
             try {File.WriteAllText(temporary,JsonSerializer.Serialize(this));

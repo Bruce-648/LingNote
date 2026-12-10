@@ -83,7 +83,7 @@ public partial class MainWindow
             store.DeleteMany(targets);
             if(targets.Any(c=>c.Id==selected?.Id)){
                 selected=null;titleDirty=editorDirty=false;History.SelectedItem=null;
-                if(recording!=null)ShowCourse(recording);else {loadingEditor=true;Editor.Clear();loadingEditor=false;EditToggle.IsChecked=false;transcriptView=false;loadingTitle=true;TitleBox.Text=originalTitle="新录音";loadingTitle=false;Meta.Text=string.IsNullOrEmpty(draftTopic)?"系统声音":draftTopic+" · 系统声音";StatusLabel.Text="准备录音";TimerLabel.Text="00:00:00";GenerateButton.IsEnabled=false;LevelBar.Clear();Render();}
+                if(recording!=null)ShowCourse(recording);else {loadingEditor=true;Editor.Clear();loadingEditor=false;EditToggle.IsChecked=false;transcriptView=false;loadingTitle=true;TitleBox.Text=originalTitle="新录音";loadingTitle=false;Meta.Text=DraftMetaText();StatusLabel.Text="准备录音";TimerLabel.Text="00:00:00";GenerateButton.IsEnabled=false;LevelBar.Clear();Render();}
             }
             EndBulkSelection();RefreshHistory();UpdateControls();Hint.Text=$"已删除 {targets.Count} 条录音，主题和分区已保留。";
         }catch(Exception ex){RefreshHistory();UpdateBulkSelection();ShowError(ex);}

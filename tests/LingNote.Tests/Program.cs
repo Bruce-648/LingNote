@@ -18,6 +18,7 @@ if(args.Contains("--ui-check")) { SidebarUiChecks.Run(); return; }
 if(args.Contains("--caption-check")) { SidebarUiChecks.CaptionReview(args.Contains("--loopback")); return; }
 if(args.Contains("--playback-caption-check")) { SidebarUiChecks.PlaybackCaptionReview(); return; }
 if(args.Contains("--streaming-asr-check")) { RunStreamingAsrChecks(); return; }
+if(args.Contains("--mirror-balance-check")) { var mrRoot=Path.Combine(AppContext.BaseDirectory,"mirror-balance-test",Guid.NewGuid().ToString("N")); Environment.SetEnvironmentVariable("LINGNOTE_DATA",mrRoot); Paths.Init(); new Preferences().Save(); void VerifyMr(bool ok,string msg){if(!ok)throw new Exception("FAIL: "+msg);Console.WriteLine("PASS: "+msg);} await UpdateChecks.Run(mrRoot,VerifyMr); await MirrorAndBalanceChecks.Run(mrRoot,VerifyMr); return; }
 if(args.Contains("--caption-samples")) { await CaptionSampleChecks.Run(); return; }
 if(args.Contains("--caption-accuracy")) { await CaptionSampleChecks.CheckAccuracy(); return; }
 if(args.Contains("--caption-ai-check")) { await CaptionSampleChecks.CheckTranslationRequest(); return; }
@@ -184,6 +185,7 @@ Check(File.ReadAllText(modelTarget)=="existing-model"&&!File.Exists(modelTarget+
 using(var client=new HttpClient(new ModelResponseHandler(modelBytes)))using(var cancelled=new CancellationTokenSource()){cancelled.Cancel();try {await ModelDownloader.Download(client,new Uri("https://model.test/model"),modelTarget,modelHash,1024,modelProgress,cancelled.Token);throw new Exception("Cancellation ignored");}catch(OperationCanceledException){}}
 Check(File.ReadAllText(modelTarget)=="existing-model"&&!File.Exists(modelTarget+".download"),"取消下载保留已有模型并清理临时文件");
 await UpdateChecks.Run(testRoot,Check);
+await MirrorAndBalanceChecks.Run(testRoot,Check);
 RunStreamingAsrChecks();
 File.WriteAllText(Path.Combine(testRoot,"results.json"),JsonSerializer.Serialize(results,new JsonSerializerOptions {WriteIndented=true})); Console.WriteLine("Results: "+testRoot);
 
@@ -337,6 +339,146 @@ static void RunStreamingAsrChecks()
     Verify(mindTree.Children.Count == 2 && mermaid.Contains("mindmap") && mermaid.Contains("模型量化"), "思维导图解析 Markdown 层级并生成标准 Mermaid 导图源码");
     var newTerms = GlossaryExtractor.DiscoverNewTerms(sampleMd, ["FP16"]);
     Verify(newTerms.Contains("VRAM") && newTerms.Contains("Bergamot") && !newTerms.Contains("FP16"), "术语自动发现过滤已有术语并提取新专有名词");
+
+    // Test dual-source audio mixer (system loopback 48kHz stereo float + mic 16kHz mono PCM16)
+    Verify(AudioInputModes.Normalize("mic") == AudioInputModes.Mic
+        && AudioInputModes.Normalize("system") == AudioInputModes.System
+        && AudioInputModes.Normalize("unknown") == AudioInputModes.Both
+        && AudioInputModes.ShortLabel("both") == "系统 + 麦克风", "音源模式规范化与显示标签正确");
+
+    var mixer = new AudioStreamMixer();
+    int sysCh = mixer.AddChannel(WaveFormat.CreateIeeeFloatWaveFormat(48000, 2));
+    int micCh = mixer.AddChannel(new WaveFormat(16000, 16, 1));
+
+    // Push 100ms of 16kHz mono PCM16 mic audio (1600 samples) while system loopback is silent
+    var micPcm16 = new byte[1600 * 2];
+    for (int i = 0; i < 1600; i++)
+    {
+        short sample = (short)(Math.Sin(2 * Math.PI * 440.0 * i / 16000.0) * 16000);
+        micPcm16[i * 2] = (byte)(sample & 0xFF);
+        micPcm16[i * 2 + 1] = (byte)((sample >> 8) & 0xFF);
+    }
+    mixer.Push(micCh, micPcm16, 0, micPcm16.Length);
+    var (micOnlyBytes, micOnlyCount, micOnlyPeak) = mixer.MixFrames(2400); // 50ms at 48kHz
+    Verify(micOnlyCount == 2400 * 2 * 4 && micOnlyPeak > 0.25f && micOnlyPeak < 0.7f, "系统静音时单路 16kHz 麦克风重采样并正常输出");
+
+    // Push both loud system (0.8) and loud mic (0.8) simultaneously -> SoftClip keeps peak <= 1.0
+    var loudSys = new float[480 * 2];
+    Array.Fill(loudSys, 0.8f);
+    var loudSysBytes = new byte[loudSys.Length * 4];
+    Buffer.BlockCopy(loudSys, 0, loudSysBytes, 0, loudSysBytes.Length);
+    var loudMic = new byte[160 * 2];
+    for (int i = 0; i < 160; i++) { short s = 26000; loudMic[i * 2] = (byte)(s & 0xFF); loudMic[i * 2 + 1] = (byte)((s >> 8) & 0xFF); }
+    mixer.Push(sysCh, loudSysBytes, 0, loudSysBytes.Length);
+    mixer.Push(micCh, loudMic, 0, loudMic.Length);
+    var (_, _, mixedPeak) = mixer.MixFrames(480);
+    Verify(mixedPeak > 0.95f && mixedPeak <= 1.0f && MathF.Abs(AudioStreamMixer.SoftClip(0.5f) - 0.5f) < 1e-6f, "双路高音量叠加触发软削波防破音，正常音量保持无损");
+
+    // Overflow cap: pushing 1 second of audio without draining caps buffer at <= 500ms (24000 frames)
+    var oneSecSys = new byte[48000 * 2 * 4];
+    mixer.Push(sysCh, oneSecSys, 0, oneSecSys.Length);
+    Verify(mixer.BufferedFrames(sysCh) <= 24000, "混音器缓冲区自动裁剪溢出，防止长时间录音延迟累积");
+
+    // Test MicVoiceConditioner: removes DC offset, boosts quiet speech, leaves silence noise unboosted
+    var cond = new MicVoiceConditioner(48000, 2);
+    var dcBlock = new float[4800 * 2];
+    Array.Fill(dcBlock, 0.35f);
+    for (int b = 0; b < 5; b++) cond.Process(dcBlock, dcBlock.Length);
+    Verify(MathF.Abs(dcBlock[^1]) < 0.02f, "麦克风高通滤波有效消除直流偏置与低频底噪");
+
+    var condSpeech = new MicVoiceConditioner(48000, 2);
+    double quietOutRms = 0;
+    for (int b = 0; b < 30; b++)
+    {
+        var block = new float[960 * 2]; // 20ms of quiet 500 Hz speech-band tone (amp 0.025 -> rms ~0.0177)
+        for (int f = 0; f < 960; f++)
+        {
+            float v = 0.025f * MathF.Sin(2f * MathF.PI * 500f * (b * 960 + f) / 48000f);
+            block[f * 2] = v; block[f * 2 + 1] = v;
+        }
+        condSpeech.Process(block, block.Length);
+        if (b == 29) quietOutRms = Math.Sqrt(block.Average(x => (double)x * x));
+    }
+    Verify(quietOutRms > 0.04 && quietOutRms < 0.20, $"外部麦克风偏小声自动增益提升至清晰识别区间（RMS={quietOutRms:F3}）");
+
+    var condNoise = new MicVoiceConditioner(48000, 2);
+    double noiseOutRms = 0;
+    for (int b = 0; b < 20; b++)
+    {
+        var block = new float[960 * 2];
+        for (int f = 0; f < 960; f++)
+        {
+            float v = 0.0006f * MathF.Sin(2f * MathF.PI * 1000f * (b * 960 + f) / 48000f);
+            block[f * 2] = v; block[f * 2 + 1] = v;
+        }
+        condNoise.Process(block, block.Length);
+        if (b == 19) noiseOutRms = Math.Sqrt(block.Average(x => (double)x * x));
+    }
+    Verify(noiseOutRms >= 0.00035 && noiseOutRms < 0.001, $"静音底噪不被放大且轻声辅音绝不被压静音（RMS={noiseOutRms:F5}）");
+
+    // Test scene-aware SpeechEndpointProfile & semantic anti-split logic
+    var meetingMic = SpeechEndpointProfile.Resolve("meeting", AudioInputModes.Mic);
+    var classroomMic = SpeechEndpointProfile.Resolve("classroom", AudioInputModes.Mic);
+    var lectureMic = SpeechEndpointProfile.Resolve("lecture", AudioInputModes.Mic);
+    var classroomSys = SpeechEndpointProfile.Resolve("classroom", AudioInputModes.System);
+    Verify(meetingMic.EndSilenceMs < classroomMic.EndSilenceMs
+        && classroomMic.EndSilenceMs < lectureMic.EndSilenceMs
+        && classroomSys.EndSilenceMs < classroomMic.EndSilenceMs,
+        $"场景化断句时长符合真实语境（会议 {meetingMic.EndSilenceMs}ms < 网课 {classroomMic.EndSilenceMs}ms < 讲座 {lectureMic.EndSilenceMs}ms）");
+    Verify(SpeechEndpointProfile.LooksIncomplete("我觉得这个方案但是")
+        && SpeechEndpointProfile.LooksIncomplete("第一点，")
+        && SpeechEndpointProfile.LooksIncomplete("We should check because")
+        && !SpeechEndpointProfile.LooksIncomplete("这个方案已经验证通过。"),
+        "未完句语义检测准确识别连接词/逗号/完整句末标点");
+
+    var dgLectureUri = DeepgramStreamingBackend.BuildUri("", "nova-3", "zh", [], lectureMic).ToString();
+    Verify(dgLectureUri.Contains($"endpointing={lectureMic.DeepgramEndpointingMs}")
+        && dgLectureUri.Contains($"utterance_end_ms={lectureMic.DeepgramUtteranceEndMs}"),
+        "Deepgram 流式 URI 按场景动态下发断句时长");
+
+    string dashParaformer = DashScopeStreamingBackend.BuildRunTaskJson("t1", "paraformer-realtime-v2", "zh", null, false, classroomMic);
+    Verify(dashParaformer.Contains("\"semantic_punctuation_enabled\":false")
+        && dashParaformer.Contains($"\"max_sentence_silence\":{classroomMic.DashScopeMaxSilenceMs}"),
+        "百炼 Paraformer 开启低延迟流式 VAD 模式并下发场景化静音阈值");
+    Verify(NativeBergamotTranslator.CleanNmtOutput("Hello ,   world .", "en") == "Hello, world.",
+        "本地翻译输出自动清理多余空格与标点前空格");
+
+    Verify(MainWindow.TryStitchSplitCaption("我觉得这个方案", "还可以继续优化。", 0.6, 1.3) == "我觉得这个方案还可以继续优化。"
+        && MainWindow.TryStitchSplitCaption("这句话已经说完了。", "这是下一句。", 0.5, 1.3) == null
+        && MainWindow.TryStitchSplitCaption("We can improve", "latency further.", 0.5, 1.3) == "We can improve latency further.",
+        "防误切续句仅在无句末标点且短停顿内无缝拼接");
+
+    // Test stateful StreamingMono16kResampler
+    var streamResampler = new StreamingMono16kResampler();
+    var stereo48k = new byte[4800 * 2 * 4]; // 100ms at 48kHz stereo float
+    var r1 = streamResampler.Process(AudioStreamMixer.OutputFormat, stereo48k, 0, stereo48k.Length);
+    var r2 = streamResampler.Process(AudioStreamMixer.OutputFormat, stereo48k, 0, stereo48k.Length);
+    Verify(r1.Length + r2.Length >= 3000 && r1.Length + r2.Length <= 3300, "有状态流式 48k→16k 重采样连续稳定输出");
+
+    // Test long Chinese text chunking for Bergamot NMT (prevents silent truncation on long speeches)
+    string longZh = "今天我们重点讨论计算机网络中的传输层协议，包括面向连接的可靠传输控制协议，以及无连接的用户数据报协议，此外还会分析滑动窗口和拥塞控制机制，最后通过实际抓包案例总结排查网络延迟的完整步骤。";
+    var nmtChunks = NativeBergamotTranslator.SplitForNmt(longZh);
+    Verify(nmtChunks.Count >= 2 && string.Concat(nmtChunks) == longZh && nmtChunks.All(c => c.Length <= 48),
+        $"长中文口语按语义分块送入本地翻译无一字遗漏（分 {nmtChunks.Count} 段）");
+
+    // Regression guards: never silently hijack paraformer-realtime-v2 to gummy, never leak cross-provider API keys
+    var paraformerCrossLang = new DashScopeStreamingBackend("", "paraformer-realtime-v2", "sk-test", "zh", "en", []);
+    Verify(!paraformerCrossLang.ProvidesNativeTranslation && paraformerCrossLang.DisplayName == "阿里云百炼流式",
+        "百炼 Paraformer 在跨语言场景下绝不被静默替换为 Gummy");
+    var crossPrefs = new Preferences
+    {
+        BaseUrl = "https://api.deepseek.com/v1",
+        CaptionTranslationBaseUrl = "https://api.openai.com/v1"
+    };
+    crossPrefs.SetKey("sk-deepseek-only");
+    crossPrefs.SetAsrKey("sk-bailian-only");
+    Verify(StreamingAsrRouter.ResolveTranslationEncryptedKey(crossPrefs, "https://api.openai.com/v1") == "",
+        "不同服务商域名之间绝不误传其他平台的 API Key");
+    Verify(StreamingAsrRouter.ResolveTranslationEncryptedKey(crossPrefs, "https://dashscope.aliyuncs.com/compatible-mode/v1") == crossPrefs.AsrEncryptedKey,
+        "百炼翻译地址在独立 Key 留空时正确复用百炼识别 Key");
+    crossPrefs.SetCaptionTranslationKey("sk-dedicated-trans");
+    Verify(StreamingAsrRouter.ResolveTranslationEncryptedKey(crossPrefs, "https://api.openai.com/v1") == crossPrefs.CaptionTranslationEncryptedKey,
+        "独立填写的翻译 API Key 始终最高优先级生效");
 }
 
 

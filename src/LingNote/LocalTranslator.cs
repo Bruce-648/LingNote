@@ -130,12 +130,104 @@ internal sealed class NativeBergamotTranslator : ILocalTranslator
             {
                 ct.ThrowIfCancellationRequested();
                 service ??= new BlockingService(configPath);
-                string translated = (service.Translate(clean) ?? "").Trim();
-                if (translated.Length == 0) return clean;
-                return targetLang == "zh" ? ChineseCaptionText.Simplify(translated) : translated;
+                var chunks = SplitForNmt(clean);
+                if (chunks.Count == 1)
+                {
+                    string translated = CleanNmtOutput((service.Translate(chunks[0]) ?? "").Trim(), targetLang);
+                    if (translated.Length == 0) return clean;
+                    return targetLang == "zh" ? ChineseCaptionText.Simplify(translated) : translated;
+                }
+
+                var sb = new StringBuilder(clean.Length * 2);
+                foreach (string chunk in chunks)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    string part = CleanNmtOutput((service.Translate(chunk) ?? "").Trim(), targetLang);
+                    if (part.Length == 0) part = chunk;
+                    if (sb.Length > 0)
+                    {
+                        bool needSpace = targetLang != "zh" && !char.IsWhiteSpace(sb[^1]) && !char.IsWhiteSpace(part[0]);
+                        if (needSpace) sb.Append(' ');
+                    }
+                    sb.Append(part);
+                }
+                string full = CleanNmtOutput(sb.ToString().Trim(), targetLang);
+                if (full.Length == 0) return clean;
+                return targetLang == "zh" ? ChineseCaptionText.Simplify(full) : full;
             }, ct).ConfigureAwait(false);
         }
         finally { gate.Release(); }
+    }
+
+    internal static List<string> SplitForNmt(string text, int maxChunkChars = 48)
+    {
+        string trimmed = text.Trim();
+        if (trimmed.Length == 0) return [];
+        bool mostlyAscii = trimmed.Count(c => c <= 127) > trimmed.Length / 2;
+        int limit = mostlyAscii ? Math.Max(140, maxChunkChars * 3) : maxChunkChars;
+        if (trimmed.Length <= limit) return [trimmed];
+
+        var result = new List<string>();
+        int start = 0;
+        while (start < trimmed.Length)
+        {
+            int remaining = trimmed.Length - start;
+            if (remaining <= limit)
+            {
+                string tail = trimmed[start..].Trim();
+                if (tail.Length > 0) result.Add(tail);
+                break;
+            }
+
+            int windowEnd = start + limit;
+            int cut = FindBestBreak(trimmed, start, windowEnd, ['。', '！', '？', '；', '.', '!', '?', ';']);
+            if (cut <= start)
+                cut = FindBestBreak(trimmed, start, windowEnd, ['，', ',', '、', '：', ':']);
+            if (cut <= start && !mostlyAscii)
+                cut = FindBestBreak(trimmed, start, windowEnd, ['的', '了', '和', '与', '并', '但', '而', '就', '把', '在']);
+            if (cut <= start && mostlyAscii)
+                cut = trimmed.LastIndexOf(' ', windowEnd - 1, Math.Min(limit - 1, windowEnd - start - 1)) + 1;
+            if (cut <= start)
+                cut = windowEnd;
+
+            string piece = trimmed[start..cut].Trim();
+            if (piece.Length > 0) result.Add(piece);
+            start = cut;
+            while (start < trimmed.Length && char.IsWhiteSpace(trimmed[start])) start++;
+        }
+        return result;
+    }
+
+    private static int FindBestBreak(string text, int start, int windowEnd, char[] separators)
+    {
+        int minPos = start + Math.Max(8, (windowEnd - start) / 3);
+        for (int i = windowEnd - 1; i >= minPos; i--)
+        {
+            if (Array.IndexOf(separators, text[i]) >= 0)
+                return i + 1;
+        }
+        return -1;
+    }
+
+    internal static string CleanNmtOutput(string text, string targetLang)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return "";
+        // Collapse repeated whitespace and remove stray spaces before punctuation produced by MarianMT.
+        var sb = new StringBuilder(text.Length);
+        bool prevSpace = false;
+        foreach (char ch in text.Trim())
+        {
+            if (char.IsWhiteSpace(ch))
+            {
+                if (!prevSpace) { sb.Append(' '); prevSpace = true; }
+                continue;
+            }
+            if (prevSpace && ch is ',' or '.' or '?' or '!' or ';' or ':' or '，' or '。' or '？' or '！' or '；' or '：')
+                sb.Length--;
+            sb.Append(ch);
+            prevSpace = false;
+        }
+        return targetLang == "zh" ? sb.ToString().Replace(" ", "") : sb.ToString();
     }
 
     public void Dispose()

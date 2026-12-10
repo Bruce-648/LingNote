@@ -60,7 +60,7 @@
 <StackPanel x:Name="CustomSections"/>
 </StackPanel></ScrollViewer></DockPanel></Border>
 <Grid x:Name="Workspace" Grid.Row="1" Grid.Column="1" Margin="28,20,24,16"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-<Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel Margin="0,0,20,0"><TextBox x:Name="TitleBox" Text="新录音" FontSize="28" FontWeight="SemiBold" BorderThickness="0" Padding="0,5" TextChanged="Title_TextChanged" LostFocus="Title_Changed"/><TextBlock x:Name="Meta" Text="系统声音" Foreground="{StaticResource TextSecondary}" FontSize="14" Margin="0,7,0,0"/></StackPanel><Button Grid.Column="1" x:Name="ScreenshotFolderButton" Content="截屏图库" Click="ScreenshotFolder_Click" ToolTip="打开当前主题的截屏保存文件夹" VerticalAlignment="Center" Height="38" Padding="16,8" Margin="0" Background="#F3F6FA" BorderBrush="#DCE3EC" BorderThickness="1" FontWeight="Medium"><Button.Template><ControlTemplate TargetType="Button"><Border x:Name="ButtonSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ButtonSurface" Property="Background" Value="#E8EEF7"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="ButtonSurface" Property="Background" Value="#DCE5F2"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Button.Template></Button></Grid>
+<Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel Margin="0,0,20,0"><TextBox x:Name="TitleBox" Text="新录音" FontSize="28" FontWeight="SemiBold" BorderThickness="0" Padding="0,5" TextChanged="Title_TextChanged" LostFocus="Title_Changed"/><TextBlock x:Name="Meta" Text="系统 + 麦克风" Foreground="{StaticResource TextSecondary}" FontSize="14" Margin="0,7,0,0"/></StackPanel><Button Grid.Column="1" x:Name="ScreenshotFolderButton" Content="截屏图库" Click="ScreenshotFolder_Click" ToolTip="打开当前主题的截屏保存文件夹" VerticalAlignment="Center" Height="38" Padding="16,8" Margin="0" Background="#F3F6FA" BorderBrush="#DCE3EC" BorderThickness="1" FontWeight="Medium"><Button.Template><ControlTemplate TargetType="Button"><Border x:Name="ButtonSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ButtonSurface" Property="Background" Value="#E8EEF7"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="ButtonSurface" Property="Background" Value="#DCE5F2"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Button.Template></Button></Grid>
 <Border x:Name="RecorderCard" Grid.Row="1" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="18,12" Margin="0,22,0,16"><StackPanel><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
 <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><Ellipse x:Name="RecordingDot" Width="15" Height="15" Fill="{StaticResource RecordingRed}" Margin="4,0,12,0"/><TextBlock x:Name="StatusLabel" Text="准备录音" VerticalAlignment="Center"/></StackPanel>
 <TextBlock x:Name="TimerLabel" Grid.Column="1" Text="00:00:00" FontSize="36" FontFamily="Consolas" VerticalAlignment="Center" Margin="30,0,26,0"/>
@@ -68,8 +68,12 @@
 <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center"><Button x:Name="StartButton" Content="开始录音" Style="{StaticResource Primary}" Click="Start_Click" Height="46" Padding="22,10"/><Button x:Name="PauseButton" Click="Pause_Click" Visibility="Collapsed" Height="46" Padding="24,10"/><Button x:Name="StopButton" Content="结束并整理" Style="{StaticResource Primary}" Click="Stop_Click" Visibility="Collapsed" Height="46" Padding="22,10" ToolTip="结束并整理"/><Button x:Name="FloatButton" Click="Float_Click" Width="52" Height="46" Padding="12" ToolTip="悬浮控制"/></StackPanel></Grid>
 <Border x:Name="CaptureOptions" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="0,9,0,0" Margin="0,8,0,0">
  <StackPanel>
-  <DockPanel LastChildFill="False">
-    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+  <DockPanel LastChildFill="True">
+    <CheckBox x:Name="DesktopCaptionsToggle" DockPanel.Dock="Right" Style="{StaticResource SettingsToggle}" AutomationProperties.Name="桌面字幕" Click="DesktopCaptionsToggle_Click" Margin="6,0,4,0"/>
+    <Label DockPanel.Dock="Right" Content="桌面字幕" Target="{Binding ElementName=DesktopCaptionsToggle}" Padding="0" VerticalAlignment="Center" Margin="12,0,0,0"/>
+    <CheckBox x:Name="LiveCaptionsToggle" DockPanel.Dock="Right" Style="{StaticResource SettingsToggle}" AutomationProperties.Name="实时字幕" Click="LiveCaptions_Click" Margin="6,0,4,0"/>
+    <Label DockPanel.Dock="Right" Content="实时字幕" Target="{Binding ElementName=LiveCaptionsToggle}" Padding="0" VerticalAlignment="Center" Margin="10,0,0,0"/>
+    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
       <TextBlock Text="源语言" Margin="0,0,7,0" VerticalAlignment="Center"/>
       <Button x:Name="LanguageButton" Click="Language_Click" Margin="0" MinWidth="92" MaxWidth="146" MinHeight="34" Padding="10,7">
         <StackPanel Orientation="Horizontal">
@@ -128,13 +132,11 @@
       </Popup>
       <TextBlock x:Name="LanguageLocked" Text="录音前可更改" Visibility="Collapsed" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
       <ContentControl x:Name="LanguageHelpHost" VerticalAlignment="Top" Margin="2,-2,0,0"/>
-      <TextBlock Text="场景" Margin="14,0,7,0" VerticalAlignment="Center"/>
-      <ComboBox x:Name="PreRecordSceneSelector" Style="{StaticResource SettingsChoice}" Width="118" Height="34" VerticalAlignment="Center" SelectionChanged="PreRecordSceneSelector_SelectionChanged" ToolTip="选择本次录音默认使用的 AI 整理场景（录音前可更改）"/>
-    </StackPanel>
-    <CheckBox x:Name="DesktopCaptionsToggle" DockPanel.Dock="Right" Style="{StaticResource SettingsToggle}" AutomationProperties.Name="桌面字幕" Click="DesktopCaptionsToggle_Click" Margin="6,0,4,0"/>
-    <Label DockPanel.Dock="Right" Content="桌面字幕" Target="{Binding ElementName=DesktopCaptionsToggle}" Padding="0" VerticalAlignment="Center" Margin="14,0,0,0"/>
-    <CheckBox x:Name="LiveCaptionsToggle" DockPanel.Dock="Right" Style="{StaticResource SettingsToggle}" AutomationProperties.Name="实时字幕" Click="LiveCaptions_Click" Margin="6,0,4,0"/>
-    <Label DockPanel.Dock="Right" Content="实时字幕" Target="{Binding ElementName=LiveCaptionsToggle}" Padding="0" VerticalAlignment="Center"/>
+      <TextBlock Text="场景" Margin="12,0,6,0" VerticalAlignment="Center"/>
+      <ComboBox x:Name="PreRecordSceneSelector" Style="{StaticResource SettingsChoice}" Width="112" Height="34" VerticalAlignment="Center" SelectionChanged="PreRecordSceneSelector_SelectionChanged" ToolTip="选择本次录音默认使用的 AI 整理场景（录音前可更改）"/>
+      <TextBlock Text="音源" Margin="12,0,6,0" VerticalAlignment="Center"/>
+      <ComboBox x:Name="AudioSourceSelector" Style="{StaticResource SettingsChoice}" Width="126" Height="34" VerticalAlignment="Center" AutomationProperties.Name="录音音源" SelectionChanged="AudioSourceSelector_SelectionChanged" ToolTip="选择录音与实时字幕的声音来源（录音前可更改；可在设置中指定麦克风设备）"/>
+    </WrapPanel>
   </DockPanel>
   <TextBlock x:Name="TargetLanguageHint" Visibility="Collapsed" Margin="0,6,0,0" FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
  </StackPanel>
@@ -211,28 +213,65 @@
         <Button x:Name="LiveQuickNoteButton" DockPanel.Dock="Right" Content="+ 随手记" Click="LiveQuickNote_Click" Padding="10,4" FontSize="12.5" Background="#F2F4F7" ToolTip="边听边记下关键词或疑问，录完整理时自动融合"/>
       </DockPanel>
     </Border>
-    <ScrollViewer x:Name="CaptionScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" ScrollChanged="CaptionScroll_Changed" Padding="0,8,6,0">
-      <StackPanel>
-        <ItemsControl x:Name="CaptionRows">
-          <ItemsControl.ItemTemplate><DataTemplate>
-            <Grid Margin="0,5,0,5">
-              <Grid.ColumnDefinitions><ColumnDefinition Width="85"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <TextBlock Text="{Binding Timestamp}" FontFamily="Consolas" Foreground="{DynamicResource TextSecondary}" Margin="10,4,0,0"/>
-              <TextBlock Grid.Column="1" Text="{Binding Text}" TextWrapping="Wrap" FontSize="18" Margin="0,3,9,3"/>
-            </Grid>
-          </DataTemplate></ItemsControl.ItemTemplate>
-        </ItemsControl>
-        <Border x:Name="CaptionDraft" Background="{DynamicResource Supplement}" CornerRadius="7" Margin="0,5,0,4" Padding="0,7" Visibility="Collapsed">
-          <Grid>
-            <Grid.ColumnDefinitions><ColumnDefinition Width="85"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <TextBlock x:Name="CaptionDraftTime" FontFamily="Consolas" Foreground="{DynamicResource TextSecondary}" Margin="10,2,0,0"/>
-            <TextBlock x:Name="CaptionDraftText" Grid.Column="1" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,9,0"/>
-          </Grid>
-        </Border>
-        <TextBlock x:Name="CaptionPlaceholder" TextWrapping="Wrap" Margin="10,10,10,0" Foreground="{DynamicResource TextSecondary}"/>
-      </StackPanel>
-    </ScrollViewer>
-    <Button x:Name="LatestCaptionButton" Grid.Row="1" Content="回到最新" Click="LatestCaption_Click" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Bottom" Padding="11,5"/>
+    <Grid Grid.Row="1">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition x:Name="CaptionSplitDividerCol" Width="0"/>
+        <ColumnDefinition x:Name="CaptionTranslationCol" Width="0"/>
+      </Grid.ColumnDefinitions>
+      <Grid Grid.Column="0">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <TextBlock x:Name="CaptionOriginalHeader" Text="原文" Visibility="Collapsed" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" Margin="10,8,0,2"/>
+        <ScrollViewer x:Name="CaptionScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" ScrollChanged="CaptionScroll_Changed" Padding="0,8,8,0">
+          <StackPanel>
+            <ItemsControl x:Name="CaptionRows">
+              <ItemsControl.ItemTemplate><DataTemplate>
+                <Grid Margin="0,5,0,5">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="72"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <TextBlock Text="{Binding Timestamp}" FontFamily="Consolas" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" Margin="8,5,0,0"/>
+                  <TextBlock Grid.Column="1" Text="{Binding OriginalText}" TextWrapping="Wrap" FontSize="17" Margin="0,3,9,3"/>
+                </Grid>
+              </DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Border x:Name="CaptionDraft" Background="{DynamicResource Supplement}" CornerRadius="7" Margin="0,5,0,4" Padding="0,7" Visibility="Collapsed">
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="72"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <TextBlock x:Name="CaptionDraftTime" FontFamily="Consolas" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" Margin="8,3,0,0"/>
+                <TextBlock x:Name="CaptionDraftText" Grid.Column="1" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,9,0"/>
+              </Grid>
+            </Border>
+            <TextBlock x:Name="CaptionPlaceholder" TextWrapping="Wrap" Margin="10,10,10,0" Foreground="{DynamicResource TextSecondary}"/>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+      <Border x:Name="CaptionSplitDivider" Grid.Column="1" Visibility="Collapsed" Background="{DynamicResource Line}" Margin="8,8,8,4"/>
+      <Grid x:Name="CaptionTranslationPane" Grid.Column="2" Visibility="Collapsed">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <TextBlock x:Name="CaptionTranslationHeader" Text="译文" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" Margin="10,8,0,2"/>
+        <ScrollViewer x:Name="CaptionTranslationScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" ScrollChanged="CaptionTranslationScroll_Changed" Padding="0,8,6,0">
+          <StackPanel>
+            <ItemsControl x:Name="CaptionTranslationRows">
+              <ItemsControl.ItemTemplate><DataTemplate>
+                <Grid Margin="0,5,0,5">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="72"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <TextBlock Text="{Binding Timestamp}" FontFamily="Consolas" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" Margin="8,5,0,0"/>
+                  <TextBlock Grid.Column="1" Text="{Binding TranslatedText}" TextWrapping="Wrap" FontSize="17" Foreground="#1D2939" Margin="0,3,9,3"/>
+                </Grid>
+              </DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Border x:Name="CaptionTranslationDraft" Background="#EFF6FF" CornerRadius="7" Margin="0,5,0,4" Padding="0,7" Visibility="Collapsed">
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="72"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <TextBlock x:Name="CaptionTranslationDraftTime" FontFamily="Consolas" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" Margin="8,3,0,0"/>
+                <TextBlock x:Name="CaptionTranslationDraftText" Grid.Column="1" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" Margin="0,0,9,0"/>
+              </Grid>
+            </Border>
+            <TextBlock x:Name="CaptionTranslationPlaceholder" Text="译文将在识别到语音后同步显示。" TextWrapping="Wrap" Margin="10,10,10,0" Foreground="{DynamicResource TextSecondary}"/>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+      <Button x:Name="LatestCaptionButton" Grid.ColumnSpan="3" Content="回到最新" Click="LatestCaption_Click" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Bottom" Padding="11,5"/>
+    </Grid>
     <Border x:Name="LiveQuickNoteBar" Grid.Row="2" Visibility="Collapsed" Margin="0,10,0,0" Padding="10,8" CornerRadius="10" Background="#FAFBFC" BorderBrush="{StaticResource Line}" BorderThickness="1">
       <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <TextBox x:Name="LiveQuickNoteInput" Style="{StaticResource SettingsInput}" Height="34" Padding="10,5" FontSize="13.5" Background="White" PreviewKeyDown="LiveQuickNoteInput_KeyDown"/>

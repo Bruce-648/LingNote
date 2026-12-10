@@ -10,6 +10,7 @@ public partial class MainWindow
 {
     private bool updatingSceneSelector;
     private bool updatingPreRecordScene;
+    private bool updatingAudioSource;
     private bool loadingQuickNotes;
     private string? askCourseId;
     private readonly List<(string Role,string Content)> askHistory=[];
@@ -32,6 +33,11 @@ public partial class MainWindow
         {
             PreRecordSceneSelector.ItemsSource=sceneNames;
             SyncPreRecordSceneSelector();
+        }
+        if(AudioSourceSelector!=null)
+        {
+            AudioSourceSelector.ItemsSource=AudioInputModes.All.Select(m=>m.Label).ToArray();
+            SyncAudioSourceSelector();
         }
         UpdateStudioIconButtons();
         Closed+=(_,_)=>{ StopCitationPlayback(); askCancellation?.Cancel(); };
@@ -57,6 +63,39 @@ public partial class MainWindow
         if(chosenId=="classroom"&&prefs.GenerationMode=="direct") return;
         prefs.GenerationMode=chosenId;
         prefs.SaveApi();
+    }
+
+    private string CurrentAudioSourceLabel()=>AudioInputModes.ShortLabel(recording!=null?recorder.ActiveInputMode:prefs.AudioInputMode);
+
+    private void SyncAudioSourceSelector()
+    {
+        if(AudioSourceSelector==null) return;
+        string mode=AudioInputModes.Normalize(recording!=null?recorder.ActiveInputMode:prefs.AudioInputMode);
+        int idx=Array.FindIndex(AudioInputModes.All,m=>m.Id==mode);
+        updatingAudioSource=true;
+        AudioSourceSelector.SelectedIndex=idx<0?0:idx;
+        updatingAudioSource=false;
+        AudioSourceSelector.IsEnabled=recording==null&&!stoppingRecording;
+        if(selected==null&&recording==null)
+            Meta.Text=DraftMetaText();
+    }
+
+    private string DraftMetaText()
+    {
+        string source=CurrentAudioSourceLabel();
+        if(!string.IsNullOrEmpty(draftTopic)) return draftTopic+" · "+source;
+        if(prefs.Sections.FirstOrDefault(s=>s.Id==draftSection)?.Name is string sectionName) return sectionName+" · "+source;
+        return source;
+    }
+
+    private void AudioSourceSelector_SelectionChanged(object sender,SelectionChangedEventArgs e)
+    {
+        if(updatingAudioSource||recording!=null) return;
+        int idx=AudioSourceSelector.SelectedIndex;
+        if(idx<0||idx>=AudioInputModes.All.Length) return;
+        prefs.AudioInputMode=AudioInputModes.All[idx].Id;
+        prefs.Save();
+        if(selected==null) Meta.Text=DraftMetaText();
     }
 
     private void UpdateStudioIconButtons()
@@ -168,6 +207,7 @@ public partial class MainWindow
         RefreshGlossaryDiscovery(has);
         UpdateStudioIconButtons();
         SyncPreRecordSceneSelector();
+        SyncAudioSourceSelector();
     }
 
     private bool SupportsTranslatedTranscript(Course? course)

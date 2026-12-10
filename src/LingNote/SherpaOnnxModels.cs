@@ -15,9 +15,9 @@ internal static class SherpaOnnxModels
             if (!Directory.Exists(dir)) continue;
             string tokens = Path.Combine(dir, "tokens.txt");
             if (!File.Exists(tokens)) continue;
-            string? encoder = Pick(dir, "encoder-epoch-99-avg-1.int8.onnx", "encoder*.int8.onnx", "encoder*.onnx");
-            string? decoder = Pick(dir, "decoder-epoch-99-avg-1.onnx", "decoder*.int8.onnx", "decoder*.onnx");
-            string? joiner = Pick(dir, "joiner-epoch-99-avg-1.int8.onnx", "joiner*.int8.onnx", "joiner*.onnx");
+            string? encoder = Pick(dir, "encoder-epoch-99-avg-1.onnx", "encoder-epoch-99-avg-1.int8.onnx", "encoder*.onnx");
+            string? decoder = Pick(dir, "decoder-epoch-99-avg-1.onnx", "decoder*.onnx", "decoder*.int8.onnx");
+            string? joiner = Pick(dir, "joiner-epoch-99-avg-1.onnx", "joiner-epoch-99-avg-1.int8.onnx", "joiner*.onnx");
             if (encoder != null && decoder != null && joiner != null)
                 return new SherpaStreamingFiles(dir, encoder, decoder, joiner, tokens);
         }
@@ -116,7 +116,7 @@ internal static class SherpaOnnxModels
             throw new InvalidDataException("目录缺少流式 Zipformer 所需的 encoder / decoder / joiner .onnx 与 tokens.txt。");
     }
 
-    internal static OnlineRecognizer CreateOnlineRecognizer(SherpaStreamingFiles files, string[]? glossary, out string? tempHotwordsFile)
+    internal static OnlineRecognizer CreateOnlineRecognizer(SherpaStreamingFiles files, string[]? glossary, out string? tempHotwordsFile, float rule2MinTrailingSilence = 1.15f)
     {
         tempHotwordsFile = null;
         var config = new OnlineRecognizerConfig();
@@ -129,9 +129,9 @@ internal static class SherpaOnnxModels
         config.ModelConfig.NumThreads = Math.Min(4, Math.Max(2, Environment.ProcessorCount / 2));
         config.ModelConfig.Provider = "cpu";
         config.EnableEndpoint = 1;
-        config.Rule1MinTrailingSilence = 2.2f;
-        config.Rule2MinTrailingSilence = 1.05f;
-        config.Rule3MinUtteranceLength = 18.0f;
+        config.Rule1MinTrailingSilence = Math.Max(2.2f, rule2MinTrailingSilence + 1.0f);
+        config.Rule2MinTrailingSilence = Math.Clamp(rule2MinTrailingSilence, 0.75f, 2.4f);
+        config.Rule3MinUtteranceLength = 20.0f;
 
         if (glossary is { Length: > 0 })
         {
@@ -148,16 +148,19 @@ internal static class SherpaOnnxModels
                 config.DecodingMethod = "modified_beam_search";
                 config.MaxActivePaths = 4;
                 config.HotwordsFile = hotwords;
-                config.HotwordsScore = 1.5f;
+                config.HotwordsScore = 2.0f;
             }
             else
             {
-                config.DecodingMethod = "greedy_search";
+                config.DecodingMethod = "modified_beam_search";
+                config.MaxActivePaths = 4;
             }
         }
         else
         {
-            config.DecodingMethod = "greedy_search";
+            // modified_beam_search (beam=4) improves Pass 1 accuracy noticeably over greedy_search with minimal CPU cost.
+            config.DecodingMethod = "modified_beam_search";
+            config.MaxActivePaths = 4;
         }
         return new OnlineRecognizer(config);
     }

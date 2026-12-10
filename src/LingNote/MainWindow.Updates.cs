@@ -11,7 +11,7 @@ public partial class MainWindow
         try {
             await Task.Delay(4000);var preferences=UpdatePreferences.Load();
             if(!preferences.AutoCheck||DateTimeOffset.UtcNow-preferences.LastCheck<TimeSpan.FromHours(20)||exiting)return;
-            using var service=new UpdateService();var release=await service.Latest(CancellationToken.None);
+            using var service=UpdateService.FromPreferences(preferences);var release=await service.Latest(CancellationToken.None);
             preferences.LastCheck=DateTimeOffset.UtcNow;preferences.Save();
             if(release!=null&&release.Version>UpdateService.CurrentVersion&&!busy&&recording==null&&!exiting)Hint.Text=$"发现新版本 {release.Version.ToString(3)}，可到「设置 → 应用更新」下载。";
         }catch { /* Automatic checks remain quiet when offline. Manual checks explain errors. */ }

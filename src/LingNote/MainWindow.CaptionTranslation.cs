@@ -7,7 +7,7 @@ public partial class MainWindow
     private readonly Dictionary<string,string> captionTranslations=new(StringComparer.Ordinal);
     private readonly HashSet<string> captionTranslationInFlight=new(StringComparer.Ordinal);
     private readonly Dictionary<string,int> captionTranslationRetries=new(StringComparer.Ordinal);
-    private readonly SemaphoreSlim captionTranslationSlots=new(2,2);
+    private readonly SemaphoreSlim captionTranslationSlots=new(3,3);
     private CancellationTokenSource? captionTranslationRun;
     private Preferences? captionTranslationConfig;
     private ILocalTranslator? localCaptionTranslator;
@@ -37,30 +37,40 @@ public partial class MainWindow
         {
             var pair=LocalTranslationModels.FindPair(source,target.Code)!;
             localCaptionTranslator=LocalTranslationModels.CreateTranslator(pair,target.Code);
+        }
+        if(mode=="local_nmt")
+        {
+            if(localCaptionTranslator==null)
+            {
+                captionTranslationMessage="未检测到本地 0 显存翻译语对，请在「设置 → 语音与字幕」导入 Bergamot 模型或切换为自动模式。";
+                return;
+            }
             captionTranslationTarget=target;
             captionTranslationRun=new CancellationTokenSource();
             return;
         }
-        if(mode=="local_nmt")
-        {
-            captionTranslationMessage="未检测到本地 0 显存翻译语对，请在「设置 → 语音与字幕」导入 Bergamot 模型或切换为自动模式。";
-            return;
-        }
 
-        // 2. Cloud / local-HTTP fast translation: force ThinkingMode="none" + SSE streaming with forward-only anti-flash guard.
+        // 2. Cloud / local-HTTP fast translation: in "auto" mode, pairs with local Bergamot for dual-track
+        //    (30ms local draft + high-accuracy cloud final); in "cloud_llm" mode, handles both draft and final.
         string baseUrl=string.IsNullOrWhiteSpace(prefs.CaptionTranslationBaseUrl)?prefs.BaseUrl:prefs.CaptionTranslationBaseUrl.Trim();
         string model=string.IsNullOrWhiteSpace(prefs.CaptionTranslationModel)?prefs.Model:prefs.CaptionTranslationModel.Trim();
+        string encKey=StreamingAsrRouter.ResolveTranslationEncryptedKey(prefs,baseUrl);
         bool loopback=StreamingAsrRouter.IsLoopbackUrl(baseUrl);
-        if((!loopback&&string.IsNullOrWhiteSpace(prefs.EncryptedKey))||string.IsNullOrWhiteSpace(model))
+        bool hasCloud=(loopback||!string.IsNullOrWhiteSpace(encKey))&&!string.IsNullOrWhiteSpace(model);
+        if(hasCloud)
+        {
+            captionTranslationConfig=new Preferences
+            {
+                BaseUrl=baseUrl, Model=model, EncryptedKey=encKey,
+                ThinkingMode="none", ThinkingProtocol=prefs.ThinkingProtocol, Stream=true
+            };
+        }
+
+        if(localCaptionTranslator==null&&captionTranslationConfig==null)
         {
             captionTranslationMessage="请先在「设置 → AI 连接」配置翻译服务，或导入本地离线翻译模型。当前显示原文字幕。";
             return;
         }
-        captionTranslationConfig=new Preferences
-        {
-            BaseUrl=baseUrl, Model=model, EncryptedKey=prefs.EncryptedKey,
-            ThinkingMode="none", ThinkingProtocol=prefs.ThinkingProtocol, Stream=true
-        };
         captionTranslationTarget=target;
         captionTranslationRun=new CancellationTokenSource();
     }
@@ -130,16 +140,16 @@ public partial class MainWindow
                 continue;
             }
             if(captionTranslationInFlight.Contains(key)) continue;
-            if(captionTranslationRetries.GetValueOrDefault(key)>=2) continue;
-            if(captionTranslationInFlight.Count>=2) break;
+            if(captionTranslationRetries.GetValueOrDefault(key)>=3) continue;
+            if(captionTranslationInFlight.Count>=3) break;
             DispatchSingleTranslation(run,captionTranslationConfig,localCaptionTranslator,target,key,isDraft:false,generation:0);
             dispatched++;
         }
 
-        // 2. Real-time rolling draft translation: start at >=6 chars and refresh every ~600ms as words arrive!
+        // 2. Real-time rolling draft translation: ultra-fast refresh (~160ms for local Bergamot, ~400ms for cloud).
         if(captionDraft is { } draft && ShouldTranslateDraft(draft.Text) &&
            !captionTranslations.ContainsKey(draft.Text) && !captionTranslationInFlight.Contains(draft.Text) &&
-           captionTranslationInFlight.Count<2)
+           captionTranslationInFlight.Count<3)
         {
             bool sameSentence=IsSameGrowingUtterance(liveDraftSource,draft.Text);
             if(!sameSentence && localCaptionTranslator==null) liveDraftTranslation="";
@@ -154,7 +164,7 @@ public partial class MainWindow
     {
         string trimmed=text.Trim();
         bool mostlyAscii=trimmed.Count(c=>c<=127)>trimmed.Length/2;
-        int minChars=mostlyAscii?14:4;
+        int minChars=mostlyAscii?10:3;
         if(trimmed.Length<minChars) return false;
         if(string.Equals(trimmed,liveDraftSource,StringComparison.Ordinal)) return false;
         bool newSentence=!IsSameGrowingUtterance(liveDraftSource,trimmed);
@@ -166,8 +176,8 @@ public partial class MainWindow
                         trimmed.EndsWith('？')||trimmed.EndsWith('?')||trimmed.EndsWith('！')||trimmed.EndsWith('!')||
                         trimmed.EndsWith('；')||trimmed.EndsWith(';');
         if(localCaptionTranslator!=null)
-            return (endsClause && growth>=4) || (growth>=10 && ms>=450);
-        return (endsClause && growth>=4) || (growth>=8 && ms>=650) || growth>=14;
+            return (endsClause && growth>=2) || (growth>=3 && ms>=160) || growth>=6;
+        return (endsClause && growth>=3) || (growth>=5 && ms>=400) || growth>=10;
     }
 
     private void DispatchSingleTranslation(CancellationTokenSource run,Preferences? config,ILocalTranslator? local,
@@ -187,30 +197,58 @@ public partial class MainWindow
                 await captionTranslationSlots.WaitAsync(token).ConfigureAwait(false);
                 acquired=true;
                 using var request=CancellationTokenSource.CreateLinkedTokenSource(token);
-                request.CancelAfter(TimeSpan.FromSeconds(isDraft?8:16));
+                request.CancelAfter(TimeSpan.FromSeconds(isDraft?10:25));
                 string translation;
-                if(local!=null)
+                // Dual-track: use fast local NMT for rolling drafts (if available), and high-accuracy cloud AI for finalized lines (with local fallback).
+                bool useLocal=(isDraft&&local!=null)||config==null;
+                if(useLocal&&local!=null)
                 {
                     translation=await local.TranslateAsync(sourceText,request.Token).ConfigureAwait(false);
                 }
                 else
                 {
-                    translation=await ai.TranslateCaption(config!,target,sourceText,request.Token,context,glossary,
-                        partial=>
-                        {
-                            if(!isDraft) return;
-                            Dispatcher.BeginInvoke(()=>
+                    try
+                    {
+                        translation=await ai.TranslateCaption(config!,target,sourceText,request.Token,context,glossary,
+                            partial=>
                             {
-                                if(captionTranslationRun!=run||generation!=Volatile.Read(ref draftTranslationGeneration)) return;
-                                // Forward-only anti-flash guard: never shrink/wipe an already-shown translation mid-stream!
-                                if(partial.Length>=liveDraftTranslation.Length)
+                                Dispatcher.BeginInvoke(()=>
                                 {
-                                    liveDraftTranslation=partial;
-                                    captionLastTranslation=partial;
-                                    RenderCaptionState();
-                                }
-                            },DispatcherPriority.Background);
-                        }).ConfigureAwait(false);
+                                    if(captionTranslationRun!=run) return;
+                                    if(isDraft)
+                                    {
+                                        if(generation!=Volatile.Read(ref draftTranslationGeneration)) return;
+                                        if(partial.Length>=liveDraftTranslation.Length)
+                                        {
+                                            liveDraftTranslation=partial;
+                                            captionLastTranslation=partial;
+                                            RenderCaptionState();
+                                        }
+                                    }
+                                    else
+                                    {
+                                        // Stream cloud translation tokens live into the finalized row so users see output in ~300ms.
+                                        bool changed=false;
+                                        for(int i=captionRows.Count-1;i>=Math.Max(0,captionRows.Count-8);i--)
+                                        {
+                                            if(captionRows[i].Line.Text==sourceText && !captionRows[i].TranslationConfirmed)
+                                            {
+                                                if(partial.Length>=(captionRows[i].Translation?.Length??0))
+                                                {
+                                                    captionRows[i]=captionRows[i] with {Translation=partial};
+                                                    changed=true;
+                                                }
+                                            }
+                                        }
+                                        if(changed) RenderCaptionState();
+                                    }
+                                },DispatcherPriority.Background);
+                            }).ConfigureAwait(false);
+                    }
+                    catch when(!isDraft&&local!=null&&!token.IsCancellationRequested)
+                    {
+                        translation=await local.TranslateAsync(sourceText,request.Token).ConfigureAwait(false);
+                    }
                 }
                 token.ThrowIfCancellationRequested();
                 await Dispatcher.InvokeAsync(()=>
@@ -230,7 +268,7 @@ public partial class MainWindow
                     {
                         int attempts=captionTranslationRetries.GetValueOrDefault(sourceText)+1;
                         captionTranslationRetries[sourceText]=attempts;
-                        if(attempts>=2)
+                        if(attempts>=3)
                             captionTranslationMessage="部分长句翻译超时，正在继续处理后续字幕。";
                     }
                     System.Diagnostics.Debug.WriteLine(ex.Message);

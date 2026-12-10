@@ -144,7 +144,7 @@ public partial class MainWindow
     private void New_Click(object sender,RoutedEventArgs e)
     {
         if(recording!=null||stoppingRecording)return;if(!LeaveSettings())return;SaveEditor();selected=null;History.SelectedItem=null;transcriptView=false;EditToggle.IsChecked=false;
-        TitleBox.Text="新录音";Meta.Text=string.IsNullOrEmpty(draftTopic)?(prefs.Sections.FirstOrDefault(s=>s.Id==draftSection)?.Name is string sectionName?sectionName+" · 系统声音":"系统声音"):draftTopic+" · 系统声音";StatusLabel.Text="准备录音";TimerLabel.Text="00:00:00";Hint.Text="";Preview.Document=new();LevelBar.Clear();Render();
+        TitleBox.Text="新录音";Meta.Text=DraftMetaText();StatusLabel.Text="准备录音";TimerLabel.Text="00:00:00";Hint.Text="";Preview.Document=new();LevelBar.Clear();Render();
     }
     private void NewUnassigned_Click(object sender,RoutedEventArgs e) {if(recording!=null||stoppingRecording)return;SetActiveTopic("");draftSection="";prefs.ActiveSection="";prefs.Save();New_Click(sender,e);}
     private void Group_Click(object sender,RoutedEventArgs e)

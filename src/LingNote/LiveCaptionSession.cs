@@ -10,7 +10,7 @@ internal sealed record CaptionUpdate(IReadOnlyList<CaptionLine> Final, CaptionLi
 internal sealed class LiveCaptionSession
 {
     private readonly record struct RawChunk(WaveFormat Format, byte[] Bytes, double Seconds);
-    private readonly Channel<RawChunk> incoming = Channel.CreateBounded<RawChunk>(new BoundedChannelOptions(64) { FullMode = BoundedChannelFullMode.DropOldest });
+    private readonly Channel<RawChunk> incoming = Channel.CreateBounded<RawChunk>(new BoundedChannelOptions(1024) { FullMode = BoundedChannelFullMode.DropOldest });
     private readonly CancellationTokenSource cancellation = new();
     private readonly Task worker;
     private readonly IStreamingAsrBackend backend;
@@ -19,8 +19,9 @@ internal sealed class LiveCaptionSession
     internal bool ProvidesNativeTranslation => backend.ProvidesNativeTranslation;
 
     internal LiveCaptionSession(Preferences prefs, Transcriber transcriber, string language,
-        Action<CaptionUpdate> update, Action<string> error, bool translateToEnglish = false, string? targetLanguage = null)
-        : this(StreamingAsrRouter.Create(prefs, transcriber, language, translateToEnglish, targetLanguage), update, error)
+        Action<CaptionUpdate> update, Action<string> error, bool translateToEnglish = false, string? targetLanguage = null,
+        string? sceneId = null, string? audioInputMode = null)
+        : this(StreamingAsrRouter.Create(prefs, transcriber, language, translateToEnglish, targetLanguage, sceneId, audioInputMode), update, error)
     {
     }
 
@@ -65,13 +66,14 @@ internal sealed class LiveCaptionSession
     private async Task RunAsync(CancellationToken ct)
     {
         await backend.StartAsync(ct).ConfigureAwait(false);
-        var pending = new List<float>(3200);
+        var resampler = new StreamingMono16kResampler();
+        var pending = new List<float>(2560);
         double pendingStart = 0;
-        const int targetChunkSamples = 1600; // 100 ms at 16 kHz
+        const int targetChunkSamples = 1280; // 80 ms at 16 kHz for snappier live drafts
 
         await foreach (var chunk in incoming.Reader.ReadAllAsync(ct).ConfigureAwait(false))
         {
-            var mono16k = Pcm16Converter.ToMono16kFloat(chunk.Format, chunk.Bytes, 0, chunk.Bytes.Length);
+            var mono16k = resampler.Process(chunk.Format, chunk.Bytes, 0, chunk.Bytes.Length);
             if (mono16k.Length == 0) continue;
             if (pending.Count == 0) pendingStart = chunk.Seconds;
             pending.AddRange(mono16k);

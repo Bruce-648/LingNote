@@ -41,7 +41,7 @@ if (Test-Path -LiteralPath '.packages/microsoft.windowsdesktop.app.runtime.win-x
     Copy-Item .packages/microsoft.windowsdesktop.app.runtime.win-x64/10.0.12/LICENSE (Join-Path $publishDir 'licenses/WindowsDesktop.txt')
 }
 
-# 1. Build Inno Setup installer (no offline models, no user data)
+# 1. Build Inno Setup installer (no offline models, no user data; installer only)
 $publishAbs = (Resolve-Path -LiteralPath $publishDir).Path
 & tools/Inno/ISCC.exe "/DAppVersion=$releaseVersion" "/DPublishRoot=$publishAbs" tools/installer.iss
 if ($LASTEXITCODE -ne 0) { throw '安装包编译失败' }
@@ -50,22 +50,7 @@ $releaseInstaller = Get-Item (Join-Path $releaseDir "LingNote-$releaseVersion-Se
 $releaseHash = (Get-FileHash -LiteralPath $releaseInstaller.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 [IO.File]::WriteAllText($releaseInstaller.FullName+'.sha256', $releaseHash+'  '+$releaseInstaller.Name+[Environment]::NewLine, [Text.Encoding]::ASCII)
 
-# 2. Build portable ZIP archive (no offline models, no user data)
-$portableStage = Join-Path $releaseDir "_portable_stage"
-if (Test-Path -LiteralPath $portableStage) { Remove-Item -LiteralPath $portableStage -Recurse -Force }
-$portableRoot = Join-Path $portableStage "LingNote-$releaseVersion-win-x64"
-Copy-Item -LiteralPath $publishDir -Destination $portableRoot -Recurse -Force
-
-$portableZipPath = Join-Path $releaseDir "LingNote-$releaseVersion-win-x64-portable.zip"
-if (Test-Path -LiteralPath $portableZipPath) { Remove-Item -LiteralPath $portableZipPath -Force }
-Compress-Archive -Path $portableRoot -DestinationPath $portableZipPath -CompressionLevel Optimal
-Remove-Item -LiteralPath $portableStage -Recurse -Force
-
-$portableZip = Get-Item $portableZipPath
-$portableHash = (Get-FileHash -LiteralPath $portableZip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-[IO.File]::WriteAllText($portableZip.FullName+'.sha256', $portableHash+'  '+$portableZip.Name+[Environment]::NewLine, [Text.Encoding]::ASCII)
-
-# 3. Sync local app/ folder if LingNote is not currently running
+# 2. Sync local app/ folder if LingNote is not currently running
 $running = Get-Process -Name 'LingNote' -ErrorAction SilentlyContinue
 if (-not $running) {
     try {
@@ -87,7 +72,7 @@ Remove-Item -LiteralPath $publishDir -Recurse -Force
 
 Write-Host ""
 Write-Host "=== Release $releaseVersion Artifacts ==="
-@($releaseInstaller, $portableZip) | ForEach-Object {
+@($releaseInstaller) | ForEach-Object {
     $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
     [PSCustomObject]@{
         File   = $_.Name

@@ -19,6 +19,8 @@ public partial class MainWindow
     private string captionState="";
     private string captionMessage="";
     private double desktopUtteranceFloor=-1;
+    private double lastFinalCaptionAudioEnd=-1;
+    private SpeechEndpointProfile activeEndpointProfile=SpeechEndpointProfile.Default;
     private bool followCaptions=true;
     private bool choosingTargetLanguage;
     private Button LanguageAnchor=>choosingTargetLanguage?TargetLanguageButton:LanguageButton;
@@ -26,8 +28,10 @@ public partial class MainWindow
     private void SetupCaptions()
     {
         CaptionRows.ItemsSource=captionRows;
+        if(CaptionTranslationRows!=null) CaptionTranslationRows.ItemsSource=captionRows;
         AttachNoteScrollbars(LanguageResults);
         AttachNoteScrollbars(CaptionScroll);
+        if(CaptionTranslationScroll!=null) AttachNoteScrollbars(CaptionTranslationScroll);
         recorder.PcmWritten+=OnCaptionAudio;
     }
 
@@ -143,6 +147,8 @@ public partial class MainWindow
         captionMessage="";
         var language=RecognitionLanguages.Normalize(recording.RecognitionLanguage);
         var target=RecognitionLanguages.CaptionTarget(recording.CaptionLanguage);
+        activeEndpointProfile=SpeechEndpointProfile.Resolve(recording.SceneId,recorder.ActiveInputMode);
+        lastFinalCaptionAudioEnd=-1;
         LiveCaptionSession? run=null;
         run=new LiveCaptionSession(prefs,asr,language,update=>Dispatcher.BeginInvoke(()=>
         {
@@ -161,7 +167,8 @@ public partial class MainWindow
             captionMessage=string.IsNullOrWhiteSpace(error)?"字幕识别暂时不可用。可关闭字幕后重新开启。":error;
             System.Diagnostics.Debug.WriteLine(error);
             RenderCaptionState();
-        },DispatcherPriority.Background),translateToEnglish:target.Code=="en"&&language!="en",targetLanguage:target.Code);
+        },DispatcherPriority.Background),translateToEnglish:target.Code=="en"&&language!="en",targetLanguage:target.Code,
+            sceneId:recording.SceneId,audioInputMode:recorder.ActiveInputMode);
         if(!run.ProvidesNativeTranslation) StartCaptionTranslation(language,target);
         Volatile.Write(ref liveCaptionRun,run);
         if(prefs.ShowDesktopCaptions) OpenDesktopCaptions();
@@ -186,6 +193,7 @@ public partial class MainWindow
         captionState="";
         captionMessage="";
         desktopUtteranceFloor=-1;
+        lastFinalCaptionAudioEnd=-1;
         captionTranslations.Clear();
         captionTranslationMessage="";
         captionLastTranslation="";
@@ -217,14 +225,52 @@ public partial class MainWindow
                     string? mergedTrans=mergedExact??carryover??previous.Translation;
                     captionRows[^1]=new CaptionRow(merged,mergedTrans,mergedExact!=null);
                 }
+                lastFinalCaptionAudioEnd=Math.Max(lastFinalCaptionAudioEnd,recorder.Elapsed);
+                return;
+            }
+
+            double pauseGap=lastFinalCaptionAudioEnd>=0?Math.Max(0,line.Seconds-lastFinalCaptionAudioEnd):double.MaxValue;
+            if(TryStitchSplitCaption(previous.Line.Text,line.Text,pauseGap,activeEndpointProfile.StitchWindowSeconds) is { } stitchedText)
+            {
+                bool hasExactStitched=captionTranslations.TryGetValue(stitchedText,out var cachedStitched);
+                string? stitchedTranslation=hasExactStitched?cachedStitched:CombineTranslationText(previous.Translation,exactTrans??line.Translation);
+                var merged=new CaptionLine(previous.Line.Seconds,stitchedText,stitchedTranslation);
+                // Always mark unconfirmed unless we already translated the full stitched sentence, so the entire sentence is faithfully translated.
+                captionRows[^1]=new CaptionRow(merged,stitchedTranslation,hasExactStitched);
+                lastFinalCaptionAudioEnd=Math.Max(lastFinalCaptionAudioEnd,recorder.Elapsed);
                 return;
             }
             line=line with {Seconds=Math.Max(previous.Line.Seconds,line.Seconds)};
         }
         captionRows.Add(new CaptionRow(line,carryover,confirmed));
+        lastFinalCaptionAudioEnd=Math.Max(lastFinalCaptionAudioEnd,recorder.Elapsed);
         // The full recording is independently transcribed in the original transcript.
         if(captionRows.Count>250) captionRows.RemoveAt(0);
     }
+
+    internal static string? TryStitchSplitCaption(string earlier,string newer,double pauseGapSeconds,double maxGapSeconds)
+    {
+        if(string.IsNullOrWhiteSpace(earlier)||string.IsNullOrWhiteSpace(newer)) return null;
+        if(pauseGapSeconds>maxGapSeconds) return null;
+        string left=earlier.Trim();
+        string right=newer.Trim();
+        if(left.Length+right.Length>120) return null;
+        if(SpeechEndpointProfile.EndsWithTerminalPunctuation(left)) return null;
+        bool needSpace=IsAsciiLetterOrDigit(left[^1])&&IsAsciiLetterOrDigit(right[0]);
+        return needSpace?$"{left} {right}":$"{left}{right}";
+    }
+
+    private static string? CombineTranslationText(string? earlier,string? newer)
+    {
+        if(string.IsNullOrWhiteSpace(earlier)) return newer;
+        if(string.IsNullOrWhiteSpace(newer)) return earlier;
+        string left=earlier.Trim();
+        string right=newer.Trim();
+        bool needSpace=IsAsciiLetterOrDigit(left[^1])&&IsAsciiLetterOrDigit(right[0]);
+        return needSpace?$"{left} {right}":$"{left}{right}";
+    }
+
+    private static bool IsAsciiLetterOrDigit(char ch)=>ch is (>= '0' and <= '9') or (>= 'A' and <= 'Z') or (>= 'a' and <= 'z');
 
     internal static bool IsOverlappingCaption(string earlier,string newer)
     {
@@ -292,6 +338,16 @@ public partial class MainWindow
         bool visible=current&&prefs.ShowLiveCaptions;
         CaptionPanel.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
         StudioRow.Visibility=visible?Visibility.Collapsed:Visibility.Visible;
+        if(CaptionTranslationCol!=null&&CaptionSplitDividerCol!=null&&CaptionTranslationPane!=null&&CaptionSplitDivider!=null&&CaptionOriginalHeader!=null)
+        {
+            CaptionSplitDividerCol.Width=usesAi?new GridLength(17):new GridLength(0);
+            CaptionTranslationCol.Width=usesAi?new GridLength(1,GridUnitType.Star):new GridLength(0);
+            CaptionSplitDivider.Visibility=usesAi?Visibility.Visible:Visibility.Collapsed;
+            CaptionTranslationPane.Visibility=usesAi?Visibility.Visible:Visibility.Collapsed;
+            CaptionOriginalHeader.Visibility=usesAi?Visibility.Visible:Visibility.Collapsed;
+            CaptionOriginalHeader.Text=$"原文 · {language.Label}";
+            if(CaptionTranslationHeader!=null) CaptionTranslationHeader.Text=$"译文 · {target.Label}";
+        }
         RenderCaptionState();
     }
 
@@ -306,11 +362,21 @@ public partial class MainWindow
         CaptionPlaceholder.Visibility=!hasText||notice.Length>0?Visibility.Visible:Visibility.Collapsed;
         CaptionDraft.Visibility=captionDraft!=null?Visibility.Visible:Visibility.Collapsed;
         CaptionDraftTime.Text=captionDraft==null?"":FormatCaptionTime(captionDraft.Seconds);
-        CaptionDraftText.Text=captionDraft is null?"":LiveDraftTranslationFor(captionDraft)??captionDraft.Text;
+        CaptionDraftText.Text=captionDraft?.Text??"";
         var latest=captionRows.LastOrDefault();
         bool nativeBilingual=liveCaptionRun?.ProvidesNativeTranslation==true;
         bool translating=captionTranslationRun!=null||nativeBilingual;
-        string text=CaptionDraftText.Text;
+        if(CaptionTranslationDraft!=null&&CaptionTranslationDraftTime!=null&&CaptionTranslationDraftText!=null&&CaptionTranslationPlaceholder!=null)
+        {
+            string? liveTrans=LiveDraftTranslationFor(captionDraft);
+            CaptionTranslationDraft.Visibility=captionDraft!=null?Visibility.Visible:Visibility.Collapsed;
+            CaptionTranslationDraftTime.Text=captionDraft==null?"":FormatCaptionTime(captionDraft.Seconds);
+            CaptionTranslationDraftText.Text=captionDraft==null?"":(!string.IsNullOrWhiteSpace(liveTrans)?liveTrans:"正在翻译…");
+            CaptionTranslationPlaceholder.Text=captionTranslationMessage.Length>0?captionTranslationMessage:
+                paused?"录音已暂停。继续录音后译文会同步更新。":"译文将在识别到语音后同步显示。";
+            CaptionTranslationPlaceholder.Visibility=!hasText||captionTranslationMessage.Length>0?Visibility.Visible:Visibility.Collapsed;
+        }
+        string text=captionDraft is null?"":LiveDraftTranslationFor(captionDraft)??captionDraft.Text;
         string? original=captionDraft?.Text;
         double utteranceSeconds=captionDraft?.Seconds??latest?.Line.Seconds??-1;
         double originalSeconds=utteranceSeconds;
@@ -363,7 +429,11 @@ public partial class MainWindow
                 utteranceSeconds:utteranceSeconds,
                 originalUtteranceSeconds:originalSeconds);
         }
-        if(followCaptions) CaptionScroll.ScrollToEnd();
+        if(followCaptions)
+        {
+            CaptionScroll.ScrollToEnd();
+            CaptionTranslationScroll?.ScrollToEnd();
+        }
     }
 
     private void CaptionScroll_Changed(object sender,ScrollChangedEventArgs e)
@@ -374,11 +444,19 @@ public partial class MainWindow
         if(LatestCaptionButton!=null) LatestCaptionButton.Visibility=followCaptions?Visibility.Collapsed:Visibility.Visible;
     }
 
+    private void CaptionTranslationScroll_Changed(object sender,ScrollChangedEventArgs e)
+    {
+        if(e.ExtentHeightChange==0&&e.ViewportHeightChange==0&&CaptionTranslationScroll!=null)
+            followCaptions=CaptionTranslationScroll.ScrollableHeight-CaptionTranslationScroll.VerticalOffset<12;
+        if(LatestCaptionButton!=null) LatestCaptionButton.Visibility=followCaptions?Visibility.Collapsed:Visibility.Visible;
+    }
+
     private void LatestCaption_Click(object sender,RoutedEventArgs e)
     {
         followCaptions=true;
         LatestCaptionButton.Visibility=Visibility.Collapsed;
         CaptionScroll.ScrollToEnd();
+        CaptionTranslationScroll?.ScrollToEnd();
     }
 
     private void ToggleDesktopCaptionsFromFloating()
@@ -450,6 +528,8 @@ public partial class MainWindow
     private sealed record CaptionRow(CaptionLine Line,string? Translation=null,bool TranslationConfirmed=true)
     {
         public string Timestamp=>FormatCaptionTime(Line.Seconds);
+        public string OriginalText=>Line.Text;
+        public string TranslatedText=>!string.IsNullOrWhiteSpace(Translation)?Translation:"翻译中…";
         public string Text=>Translation??Line.Text;
     }
 }

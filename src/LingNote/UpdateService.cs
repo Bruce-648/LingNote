@@ -16,8 +16,14 @@ public sealed class UpdateService : IDisposable
     private readonly HttpClient client;
     private readonly HttpClient? directClient;
     private HttpClient activeClient;
+    private readonly string mirrorMode;
+    private readonly string? customMirrorPrefix;
     public UpdateService(HttpMessageHandler? handler=null,HttpMessageHandler? directHandler=null)
+        : this(DownloadMirrorModes.Official,null,handler,directHandler) { }
+    public UpdateService(string? mirrorMode,string? customMirrorPrefix=null,HttpMessageHandler? handler=null,HttpMessageHandler? directHandler=null)
     {
+        this.mirrorMode=DownloadMirrorModes.Normalize(mirrorMode);
+        this.customMirrorPrefix=customMirrorPrefix;
         client=handler==null?new HttpClient():new HttpClient(handler);client.Timeout=TimeSpan.FromMinutes(15);
         directClient=directHandler!=null?new HttpClient(directHandler):handler==null?new HttpClient(new HttpClientHandler {UseProxy=false}):null;
         foreach(var connection in new[]{client,directClient}.OfType<HttpClient>()) {
@@ -27,7 +33,61 @@ public sealed class UpdateService : IDisposable
         }
         activeClient=client;
     }
-    private async Task<HttpResponseMessage> Get(Uri uri,HttpCompletionOption completion,CancellationToken ct)
+    public static UpdateService FromPreferences(UpdatePreferences preferences)=>new(preferences.MirrorMode,preferences.CustomMirrorPrefix);
+    private async Task<HttpResponseMessage> Get(Uri uri,HttpCompletionOption completion,CancellationToken ct,bool expectJson=false,long? expectedLength=null)
+    {
+        var candidates=DownloadMirrorResolver.ResolveGitHubUrls(uri,mirrorMode,customMirrorPrefix);
+        if(candidates.Count==1)return await GetSingle(candidates[0],completion,ct);
+        Exception? lastError=null;
+        HttpResponseMessage? lastResponse=null;
+        for(int i=0;i<candidates.Count;i++)
+        {
+            var candidate=candidates[i];
+            bool isLast=i==candidates.Count-1;
+            try
+            {
+                var response=await GetSingle(candidate,completion,ct);
+                if(isLast)
+                {
+                    lastResponse?.Dispose();
+                    return response;
+                }
+                bool ok=response.IsSuccessStatusCode;
+                if(ok&&expectedLength.HasValue&&response.Content.Headers.ContentLength is long declared&&declared!=expectedLength.Value)
+                    ok=false;
+                if(ok&&expectJson)
+                {
+                    string media=response.Content.Headers.ContentType?.MediaType??"";
+                    if(media.Contains("html",StringComparison.OrdinalIgnoreCase))
+                        ok=false;
+                }
+                if(ok)
+                {
+                    lastResponse?.Dispose();
+                    return response;
+                }
+                lastResponse?.Dispose();
+                lastResponse=response;
+            }
+            catch(OperationCanceledException) when(ct.IsCancellationRequested)
+            {
+                lastResponse?.Dispose();
+                throw;
+            }
+            catch(Exception ex)
+            {
+                lastError=ex;
+                if(isLast)
+                {
+                    if(lastResponse!=null)return lastResponse;
+                    throw;
+                }
+            }
+        }
+        if(lastResponse!=null)return lastResponse;
+        throw lastError??new HttpRequestException("无法连接更新服务器。");
+    }
+    private async Task<HttpResponseMessage> GetSingle(Uri uri,HttpCompletionOption completion,CancellationToken ct)
     {
         var primary=activeClient;var alternate=ReferenceEquals(primary,client)?directClient:client;
         HttpResponseMessage? response=null;
@@ -74,8 +134,8 @@ public sealed class UpdateService : IDisposable
     }
     public async Task<AppRelease?> Latest(CancellationToken ct)
     {
-        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);timeout.CancelAfter(TimeSpan.FromSeconds(20));
-        using var response=await Get(new Uri("https://api.github.com/repos/"+Repository+"/releases/latest"),HttpCompletionOption.ResponseContentRead,timeout.Token);
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);timeout.CancelAfter(TimeSpan.FromSeconds(25));
+        using var response=await Get(new Uri("https://api.github.com/repos/"+Repository+"/releases/latest"),HttpCompletionOption.ResponseContentRead,timeout.Token,expectJson:true);
         if(response.StatusCode==HttpStatusCode.NotFound)return null;
         await EnsureAccess(response,timeout.Token);var json=await response.Content.ReadAsStringAsync(timeout.Token);
         using var document=JsonDocument.Parse(json);var root=document.RootElement;
@@ -115,7 +175,7 @@ public sealed class UpdateService : IDisposable
         Directory.CreateDirectory(directory);var target=Path.Combine(directory,release.FileName);var partial=target+".download";
         try {
             if(File.Exists(target)){try{await Verify(target,release.Sha256,ct);if(new FileInfo(target).Length==release.Size)return target;}catch(IOException){}}
-            using var response=await Get(release.Download,HttpCompletionOption.ResponseHeadersRead,ct);await EnsureAccess(response,ct);
+            using var response=await Get(release.Download,HttpCompletionOption.ResponseHeadersRead,ct,expectedLength:release.Size);await EnsureAccess(response,ct);
             if(response.Content.Headers.ContentLength is long declared&&declared!=release.Size)throw new IOException("安装包长度与发布信息不一致。");
             await using(var output=new FileStream(partial,FileMode.Create,FileAccess.Write,FileShare.None,65536,true))
             await using(var input=await response.Content.ReadAsStreamAsync(ct)) {
@@ -139,6 +199,8 @@ public sealed class UpdatePreferences
 {
     public bool AutoCheck {get;set;}=true;
     public DateTimeOffset LastCheck {get;set;}
+    public string MirrorMode {get;set;}=DownloadMirrorModes.ChinaMirror;
+    public string CustomMirrorPrefix {get;set;}=DownloadMirrorResolver.DefaultGitHubMirrorPrefix;
     private static string FileName=>Path.Combine(Paths.Root,"update-settings.json");
     public static UpdatePreferences Load(){try{return JsonSerializer.Deserialize<UpdatePreferences>(File.ReadAllText(FileName))??new();}catch(IOException){return new();}catch(JsonException){return new();}}
     public void Save(){Paths.Init();var temp=FileName+".tmp";File.WriteAllText(temp,JsonSerializer.Serialize(this));File.Move(temp,FileName,true);}

@@ -5,16 +5,16 @@
   <p><strong>Turn any audio into live bilingual subtitles and structured notes you can revisit.</strong></p>
   <p>Live bilingual subtitles · Push-to-talk interpreting · On-demand course captions · Local offline ASR · Multi-scene AI notes & mind maps</p>
   <p>
-    <img src="assets/badges/version.svg" alt="Version 0.4.0" />
+    <img src="assets/badges/version.svg" alt="Version 0.5.0" />
     <img src="https://img.shields.io/badge/platform-Windows_11_x64-0078D4?style=flat-square" alt="Windows 11 x64" />
     <img src="https://img.shields.io/badge/ASR-sherpa--onnx_%7C_Offline-10B981?style=flat-square" alt="Local Offline ASR" />
     <img src="https://img.shields.io/badge/NMT-Bergamot_INT8_0--VRAM-6366F1?style=flat-square" alt="0-VRAM Local Translation" />
   </p>
   <p>
-    <a href="https://github.com/Bruce-648/LingNote/releases"><strong>Download v0.4.0</strong></a>
+    <a href="https://github.com/Bruce-648/LingNote/releases"><strong>Download v0.5.0</strong></a>
     · <a href="#quick-start">Quick Start</a>
     · <a href="#key-features">Key Features</a>
-    · <a href="assets/RELEASE-NOTES-0.4.0.md">0.4.0 Release Notes</a>
+    · <a href="assets/RELEASE-NOTES-0.5.0.md">0.5.0 Release Notes</a>
     · <a href="https://github.com/Bruce-648/LingNote/issues">Report an Issue</a>
   </p>
 </div>
@@ -25,7 +25,7 @@
 
 **LingNote** is a lightweight **Windows 11 x64** desktop app for real-time bilingual subtitles, simultaneous interpreting, and structured AI note-taking.
 
-**No bot joins your meeting.** LingNote captures system playback audio directly via Windows WASAPI loopback, runs low-latency offline speech recognition and 0-VRAM local translation right on your CPU, displays smooth, flicker-free live subtitles on your desktop, and turns your recordings into structured Markdown notes with clickable `[mm:ss]` audio citations and native vector mind maps.
+**No bot joins your meeting.** LingNote captures **system playback audio + microphone** (or either source individually) directly via Windows WASAPI, runs low-latency offline speech recognition and 0-VRAM local translation right on your CPU, displays smooth, flicker-free live subtitles on your desktop, and turns your recordings into structured Markdown notes with clickable `[mm:ss]` audio citations and native vector mind maps.
 
 > Note: The application UI is primarily in Simplified Chinese (`简体中文`); Chinese labels are noted alongside English terms below for convenience.
 
@@ -81,8 +81,9 @@
 ## Key Features
 
 ### 1. Live Bilingual Subtitles (CPU-Only, Offline & Low-Latency)
-- **Local Streaming ASR**: Powered by **sherpa-onnx** (streaming Zipformer / SenseVoice + Silero VAD). Runs completely offline on CPU with zero GPU VRAM required.
-- **0-VRAM Local Translation**: Integrates **Bergamot / MarianMT INT8** (`BergamotTranslatorSharp`) for ~15–50ms/sentence offline CPU translation, with seamless fallback to your configured online AI endpoint.
+- **Local Streaming ASR with One-Click Download**: Powered by **sherpa-onnx** (streaming Zipformer / SenseVoice + Silero VAD). Download directly inside Settings via **China mirror acceleration** or official sources—runs completely offline on CPU with zero GPU VRAM required.
+- **0-VRAM Local Translation**: Integrates **Bergamot / MarianMT INT8** (`BergamotTranslatorSharp`) for ~15–50ms/sentence offline CPU translation with one-click EN↔ZH model downloads, plus seamless fallback or dual-track refinement with your configured online AI endpoint.
+- **Flexible Audio Capture & Mic Self-Test**: Switch between **System + Microphone**, **System Only**, and **Microphone Only**, with a built-in 5-second mic record-and-playback self-test.
 - **Smooth, Flicker-Free Caption Overlay**: Floating desktop subtitle window with drag, resize, opacity, and font size controls. Features speech-paced character reveal, hard-locked displayed prefixes (preventing NMT rewrites from flashing), and monotonic utterance guards.
 
 ### 2. Push-to-Talk Simultaneous Interpreting
@@ -115,7 +116,7 @@ Automatically structure transcripts using 5 purpose-built templates. Key conclus
 - **Floating Bar & Ghost Bubble**: Control recording and live captions when minimized or working in other windows; stays on top and collapses into a compact ghost bubble.
 - **Window & Region Screenshots**: Capture via floating bar or global shortcuts (`Ctrl+Shift+1` / `Ctrl+Shift+2`), with per-topic save folders.
 - **Topics, Sections & Batch Actions**: Organize recordings into folder-style topics and custom sections; batch export to Markdown or batch delete with active-task protection.
-- **Themes & In-App Updates**: 12 accent colors, 6 light backgrounds, and built-in update checks.
+- **Themes, Cloud Balance & Mirror Updates**: 12 accent colors and 6 light backgrounds; live **cloud API balance display** in Settings for ASR, translation, and AI notes; built-in cloud setup guide; and in-app update checks with China mirror acceleration and SHA-256 verification.
 
 ---
 
@@ -126,13 +127,14 @@ Automatically structure transcripts using 5 purpose-built templates. Key conclus
 - **Virtual Audio Cable (Optional)**: For push-to-talk interpreting into meeting apps, install [VB-Cable](https://vb-audio.com/Cable/)
 
 ### Getting Started
-1. **Install or Extract** (two options—**neither bundles offline models** to keep downloads lightweight):
-   - **Installer (Recommended)**: Download and run `LingNote-0.4.0-Setup.exe` from **[Releases](https://github.com/Bruce-648/LingNote/releases)** (local build: `artifacts/0.4.0/LingNote-0.4.0-Setup.exe`).
-   - **Portable ZIP**: Download `LingNote-0.4.0-win-x64-portable.zip`, extract to any folder, and run `LingNote.exe` directly (local build: `artifacts/0.4.0/LingNote-0.4.0-win-x64-portable.zip`).
-2. **Prepare Local Models**:
-   - Open **Settings (设置) → Local speech model (本地语音模型)** to download or import local speech recognition models (sherpa-onnx streaming/offline or Whisper).
-   - For **0-VRAM offline live translation**, import a Bergamot / MarianMT INT8 language pair (~36 MB per pair).
-3. **Configure AI Connection (Optional)**: Under **Settings (设置) → AI connection (AI 连接)**, enter an OpenAI Chat Completions-compatible endpoint (DeepSeek, OpenAI, Gemini OpenAI-compatible endpoint, DashScope/Qwen, etc.), model name, and API key, then click **Save (保存)** and **Test connection (测试连接)**.
+1. **Install LingNote** (the installer **does not bundle offline models** to keep downloads lightweight):
+   - Download and run `LingNote-0.5.0-Setup.exe` from **[Releases](https://github.com/Bruce-648/LingNote/releases)** (local build: `artifacts/0.5.0/LingNote-0.5.0-Setup.exe`).
+2. **Prepare Local Models (One-Click Download or Manual Import)**:
+   - Open **Settings (设置) → Speech & Subtitles (语音与字幕) → Local Offline Models (本地离线模型)**. China mirror acceleration is enabled by default (you can switch to Official or Custom mirrors anytime).
+   - Click **Direct Download (直接下载)** next to Offline ASR and Offline Translation to download, verify, and set up models automatically—or use the Import buttons for existing local model folders.
+3. **Configure Cloud APIs & View Balances (Optional)**:
+   - Under **Settings (设置) → AI connection (AI 连接)** and **Speech & Subtitles (语音与字幕)**, enter your endpoint, model name, and API key (supports Alibaba Bailian/DashScope, DeepSeek, Deepgram, Gemini, Moonshot/Kimi, SiliconFlow, OpenRouter, etc.), or open the built-in **Cloud Config Guide (云端配置指南)**.
+   - Each card displays live **cloud API balance** (or a direct billing console link for providers that do not expose API-key balance queries).
 4. **Start Capturing**:
    - **Live Subtitles & Recording**: Play your course or join a call → pick a scene template → start recording or live subtitles → click **Stop and organize (结束并整理)** when done.
    - **On-Demand Course Subtitles**: Open **App (应用) → Open course media (打开课程媒体)** to play local media with synchronized subtitles.
@@ -155,14 +157,13 @@ Automatically structure transcripts using 5 purpose-built templates. Key conclus
 
 | Category | Controls |
 | --- | --- |
-| **General (常规)** | Default scene & note mode, auto ghost bubble, thinking mode, chunk length |
-| **AI connection (AI 连接)** | OpenAI-compatible endpoint, model, API key, connection test, timeout & SSE streaming |
-| **Local speech model (本地语音模型)** | Manage local ASR models, VAD, and 0-VRAM local translation pairs |
-| **App updates (应用更新)** | Installed version, manual check, and startup update checks |
+| **General (常规)** | Audio input source (System + Mic / System / Mic), mic device & 5s self-test, auto AI organize, note mode, thinking mode, ghost bubble & caption font size |
+| **AI connection (AI 连接)** | OpenAI-compatible endpoint, model, API key, **AI note balance display**, connection test, cloud config guide, timeout & SSE streaming |
+| **Speech & Subtitles (语音与字幕)** | Cloud/local ASR & balance, live translation & balance, glossary, interpreting output device, **one-click offline model download & mirror source** |
 | **Storage and data (存储与数据)** | Open or migrate data folder, configure default screenshot directory |
 | **Shortcuts (快捷键)** | Screenshot and quick-action shortcut reference |
 | **Appearance (外观)** | 12 accent colors, 6 light backgrounds, and reset to defaults |
-| **About (关于)** | Application info and installed version |
+| **About & Updates (关于与更新)** | Installed version, update checks, and **China mirror update source** |
 
 ---
 
